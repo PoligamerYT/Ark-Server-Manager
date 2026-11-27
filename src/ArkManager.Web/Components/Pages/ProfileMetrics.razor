@@ -1,0 +1,46 @@
+@inject PortalText Language
+@inject MetricsHistory History
+
+<section class="panel">
+    <div class="panel-heading">
+        <div><h2>@Language["Process history"]</h2><p>CPU and memory samples from the last 24 hours.</p></div>
+        <button @onclick="Load">@Language["Refresh readings"]</button>
+    </div>
+    @if (Error is not null)
+    {
+        <p class="notice error" role="alert">@Error</p>
+    }
+    else if (Samples.Count == 0)
+    {
+        <p class="empty">Readings appear after the game process has been sampled.</p>
+    }
+    else
+    {
+        <dl class="info-list">
+            <dt>Average CPU</dt><dd>@Samples.Average(sample => sample.CpuPercent).ToString("0.0")%</dd>
+            <dt>Peak memory</dt><dd>@((Samples.Max(sample => sample.MemoryBytes) / 1048576d).ToString("0")) MiB</dd>
+        </dl>
+        <div class="table-wrap"><table>
+            <thead><tr><th>Recorded</th><th>CPU</th><th>Memory</th></tr></thead>
+            <tbody>
+                @foreach (var sample in Samples.Reverse())
+                {
+                    <tr><td>@sample.At.ToLocalTime().ToString("g")</td><td>@sample.CpuPercent.ToString("0.0")%</td>
+                        <td>@((sample.MemoryBytes / 1048576d).ToString("0")) MiB</td></tr>
+                }
+            </tbody>
+        </table></div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid ProfileId { get; set; }
+    private IReadOnlyList<MetricSample> Samples = [];
+    private string? Error;
+    protected override void OnInitialized() => Load();
+    private void Load()
+    {
+        try { Samples = History.Read(ProfileId); Error = null; }
+        catch (Exception exception) { Error = ServerManager.Error(exception); }
+    }
+}

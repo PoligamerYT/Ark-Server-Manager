@@ -1,0 +1,39 @@
+<details>
+    <summary>Launch switches</summary>
+    @foreach (var group in LaunchSettings.Switches.GroupBy(setting => setting.Group))
+    {
+        <div class="launch-group">
+            <h3>@group.Key</h3>
+            <div class="settings-grid">
+                @foreach (var setting in group)
+                {
+                    <label class="switch" title="@setting.Argument">
+                        <input type="checkbox" checked="@IsEnabled(setting.Argument)"
+                               @onchange="args => Set(setting.Argument, args.Value is true)" />
+                        @setting.Label
+                    </label>
+                }
+            </div>
+        </div>
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public ServerProfile Profile { get; set; } = default!;
+
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private bool IsEnabled(string argument) => Profile.ExtraArguments().Contains(argument, StringComparer.OrdinalIgnoreCase);
+
+    private async Task Set(string argument, bool enabled)
+    {
+        var arguments = Profile.ExtraArguments()
+            .Where(current => !string.Equals(current, argument, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (enabled)
+            arguments.Add(argument);
+        Profile.LaunchOptions = string.Join(Environment.NewLine, arguments);
+        await Changed.InvokeAsync();
+    }
+}
+
+

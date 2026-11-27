@@ -1,0 +1,63 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+
+var saved = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "Saved"));
+var platform = OperatingSystem.IsWindows() ? "WindowsServer" : "LinuxServer";
+var ini = File.ReadAllLines(Path.Combine(saved, "Config", platform, "GameUserSettings.ini"));
+var port = int.Parse(ini.Single(line => line.StartsWith("RCONPort=", StringComparison.Ordinal)).Split('=')[1]);
+var password = ini.Single(line => line.StartsWith("ServerAdminPassword=", StringComparison.Ordinal)).Split('=')[1];
+var logs = Path.Combine(saved, "Logs");
+Directory.CreateDirectory(logs);
+using var listener = new TcpListener(IPAddress.Loopback, port);
+listener.Start();
+File.WriteAllText(Path.Combine(logs, "ShooterGame.log"), "Dedicated test fixture is ready.");
+
+while (true)
+{
+    using var client = await listener.AcceptTcpClientAsync();
+    await using var stream = client.GetStream();
+    var (authId, authType, auth) = await Read(stream);
+    if (authType != 3 || auth != password)
+    {
+        await Write(stream, -1, 2, "");
+        continue;
+    }
+    await Write(stream, authId, 2, "");
+    var (id, type, command) = await Read(stream);
+    if (type != 2)
+        continue;
+
+    if (command == "SaveWorld")
+        File.WriteAllText(Path.Combine(saved, "TheIsland.ark"), "Saved by the dedicated test fixture.");
+    await Write(stream, id, 0, command == "ListPlayers" ? "No Players Connected" : "");
+    if (command == "DoExit")
+        return;
+}
+
+static async Task<(int Id, int Type, string Text)> Read(Stream stream)
+{
+    var header = new byte[4];
+    await stream.ReadExactlyAsync(header);
+    var length = BinaryPrimitives.ReadInt32LittleEndian(header);
+    if (length is < 10 or > 8192)
+        throw new InvalidDataException("Invalid RCON size.");
+    var payload = new byte[length];
+    await stream.ReadExactlyAsync(payload);
+    return (BinaryPrimitives.ReadInt32LittleEndian(payload),
+        BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(4)),
+        Encoding.UTF8.GetString(payload, 8, length - 10));
+}
+
+static async Task Write(Stream stream, int id, int type, string text)
+{
+    var body = Encoding.UTF8.GetBytes(text);
+    var packet = new byte[body.Length + 14];
+    BinaryPrimitives.WriteInt32LittleEndian(packet, body.Length + 10);
+    BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(4), id);
+    BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(8), type);
+    body.CopyTo(packet, 12);
+    await stream.WriteAsync(packet);
+}
+

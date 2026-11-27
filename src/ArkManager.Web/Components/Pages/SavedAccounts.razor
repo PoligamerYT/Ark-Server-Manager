@@ -1,0 +1,72 @@
+@inject PortalText UiText
+@inject PortalText Language
+@inject ServerManager Manager
+
+<section class="panel">
+    <div class="panel-heading">
+        <div><h2>@Language["Saved players and tribes"]</h2><p>Browse the character and tribe saves for this profile.</p></div>
+        <button @onclick="Load" disabled="@Loading">@Language["Refresh saves"]</button>
+    </div>
+    @if (Loading) { <p role="status">Reading save files…</p> }
+    @if (Error is not null) { <p class="notice error" role="alert">@Error</p> }
+    @if (Index is not null)
+    {
+        @if (Index.Unreadable > 0) { <p class="muted">@Index.Unreadable save files could not be read.</p> }
+        @if (Index.Truncated) { <p class="muted">Showing the 1,000 most recently updated save files.</p> }
+        <label>Find player or tribe<input type="search" @bind="Filter" @bind:event="oninput" /></label>
+        <div class="table-wrap"><table>
+            <thead><tr><th>Account ID</th><th>Player</th><th>Character</th><th>Level</th><th>Tribe</th><th>Updated</th></tr></thead>
+            <tbody>
+                @foreach (var player in Index.Players.Where(Matches))
+                {
+                    <tr><td class="mono">@player.AccountId</td><td>@(player.PlayerName ?? "—")</td>
+                        <td>@(player.CharacterName ?? "—") <small>@player.CharacterId</small></td><td>@(player.Level?.ToString() ?? "—")</td>
+                        <td>@TribeLabel(player.TribeId)</td><td>@player.Updated.ToLocalTime().ToString("g")</td></tr>
+                }
+            </tbody>
+        </table></div>
+        <h3>Tribes</h3>
+        <div class="table-wrap"><table>
+            <thead><tr><th>ID</th><th>@UiText["Name"]</th><th>Owner character ID</th><th>Saved players</th><th>Updated</th></tr></thead>
+            <tbody>
+                @foreach (var tribe in Index.Tribes.Where(tribe => Contains(tribe.Name) || Contains(tribe.FilenameId)))
+                {
+                    <tr><td class="mono">@(tribe.Id?.ToString() ?? tribe.FilenameId)</td><td>@(tribe.Name ?? "—")</td>
+                        <td>@(tribe.OwnerId?.ToString() ?? "—")</td><td>@(tribe.Id is int id ? Index.Players.Count(player => player.TribeId == id).ToString() : "—")</td>
+                        <td>@tribe.Updated.ToLocalTime().ToString("g")</td></tr>
+                }
+            </tbody>
+        </table></div>
+        @if (Index.Players.Count == 0 && Index.Tribes.Count == 0) { <p class="empty">No player or tribe saves were found.</p> }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid ProfileId { get; set; }
+    private SaveDirectoryIndex? Index;
+    private bool Loading;
+    private string? Error;
+    private string Filter = "";
+    private IReadOnlyDictionary<int, string> TribeNames = new Dictionary<int, string>();
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        Loading = true;
+        Error = null;
+        try
+        {
+            Index = await Manager.ReadSavedAccountsAsync(ProfileId, CancellationToken.None);
+            TribeNames = Index.Tribes.Where(tribe => tribe.Id is not null && tribe.Name is not null)
+                .GroupBy(tribe => tribe.Id!.Value).ToDictionary(group => group.Key, group => group.First().Name!);
+        }
+        catch (Exception exception) { Error = ServerManager.Error(exception); }
+        finally { Loading = false; }
+    }
+
+    private string TribeLabel(int? id) => id is not int value ? "—" : TribeNames.TryGetValue(value, out var name) ? name : value.ToString();
+    private bool Contains(string? value) => Filter.Length == 0 || value?.Contains(Filter, StringComparison.OrdinalIgnoreCase) == true;
+    private bool Matches(SavedPlayer player) => Contains(player.AccountId) || Contains(player.PlayerName) ||
+        Contains(player.CharacterName) || Contains(TribeLabel(player.TribeId));
+}

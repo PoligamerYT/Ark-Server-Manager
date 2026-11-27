@@ -1,0 +1,189 @@
+@inject PortalText UiText
+<div class="wide">
+    <div class="actions">
+        <button @onclick="NewRule">@UiText["Add rule"]</button>
+        <label class="switch"><input type="checkbox" @bind="ShowRaw" /> Raw values</label>
+    </div>
+    @if (ShowRaw)
+    {
+        <label>Values for @RuleKey
+            <textarea class="mono" rows="9" spellcheck="false" value="@string.Join("\n", Values)"
+                      @onchange="SetRaw" placeholder="One Unreal Engine value per line"></textarea>
+        </label>
+    }
+    else if (Values.Count > 0)
+    {
+        <div class="table-wrap"><table>
+            <thead><tr><th>Rule</th><th>@UiText["Actions"]</th></tr></thead>
+            <tbody>
+                @for (var index = 0; index < Values.Count; index++)
+                {
+                    var row = index;
+                    <tr><td class="mono">@Summary(Values[row])</td>
+                        <td><div class="actions"><button @onclick="() => Edit(row)">@UiText["Edit"]</button>
+                            <button class="danger" @onclick="() => Remove(row)">@UiText["Remove"]</button></div></td></tr>
+                }
+            </tbody>
+        </table></div>
+    }
+    else
+    {
+        <p class="empty">No rules configured.</p>
+    }
+    @if (ScalarDraft is not null)
+    {
+        <div class="form-stack">
+            @if (TransferRule)
+            {
+                <label>Creature class<input @bind="ScalarDraft" /></label>
+                <CatalogLookup Category="Creatures" Selected="identifier => ScalarDraft = identifier" />
+            }
+            else
+            {
+                <label>@(RuleKey == "ExcludeItemIndices" ? "Item index" : "Engram points")<input type="number" min="0" step="1" @bind="ScalarDraft" /></label>
+            }
+            <div class="actions">
+                <button class="primary" @onclick="Save">@UiText["Apply rule"]</button>
+                <button @onclick="Cancel">Cancel</button>
+            </div>
+        </div>
+    }
+    @if (Fields is not null)
+    {
+        <div class="settings-grid profile-grid">
+            @foreach (var field in Fields)
+            {
+                <div @key="field" class="form-stack">
+                    <label>Field name<input @bind="field.Name" /></label>
+                    <ArkNestedValue Label="Value" FieldName="@field.Name"
+                                    ItemCategory="@(field.Name == "ClassName" ? ClassCategory : null)" @bind-Value="field.Value" />
+                    <button @onclick="() => Fields.Remove(field)">Remove field</button>
+                </div>
+            }
+        </div>
+        <div class="actions">
+            <button @onclick="() => Fields.Add(new())">Add field</button>
+            <button class="primary" @onclick="Save">@UiText["Apply rule"]</button>
+            <button @onclick="Cancel">Cancel</button>
+        </div>
+    }
+    @if (Error is not null)
+    {
+        <p class="notice error" role="alert">@Error</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string RuleKey { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<string> Values { get; set; } = [];
+    [Parameter] public EventCallback<IReadOnlyList<string>> ValuesChanged { get; set; }
+
+    private List<DraftField>? Fields;
+    private string? ScalarDraft;
+    private bool TransferRule => RuleKey is "PreventTransferForClassNames" or "PreventDinoTameClassNames" or "PreventBreedingForClassNames";
+    private bool ScalarRule => TransferRule || RuleKey is "OverridePlayerLevelEngramPoints" or "ExcludeItemIndices";
+    private string? ClassCategory => RuleKey.StartsWith("HarvestResource", StringComparison.Ordinal) ? "Items" :
+        RuleKey.Contains("DinoClass", StringComparison.Ordinal) ? "Creatures" : null;
+    private bool ShowRaw;
+    private int? Index;
+    private string? Error;
+
+    private void NewRule()
+    {
+        Cancel();
+        if (ScalarRule)
+        {
+            ScalarDraft = "";
+            return;
+        }
+        Fields = RuleKey switch
+        {
+            "OverrideNamedEngramEntries" => [new("EngramClassName", "\"\""), new("EngramLevelRequirement", "1"), new("EngramPointsCost", "0"), new("EngramHidden", "False"), new("RemoveEngramPreReq", "False")],
+            "EngramEntryAutoUnlocks" => [new("EngramClassName", "\"\""), new("LevelToAutoUnlock", "1")],
+            "ConfigOverrideItemMaxQuantity" => [new("ItemClassString", "\"\""), new("Quantity", "(MaxItemQuantity=100,bIgnoreMultiplier=False)")],
+            "ConfigOverrideItemCraftingCosts" => [new("ItemClassString", "\"\""), new("BaseCraftingResourceRequirements", "((ResourceItemTypeString=\"\",BaseResourceRequirement=1.0,bCraftingRequireExactResourceType=False))")],
+            "NPCReplacements" => [new("FromClassName", "\"\""), new("ToClassName", "\"\"")],
+            "DinoSpawnWeightMultipliers" => [new("DinoNameTag", "\"\""), new("SpawnWeightMultiplier", "1.0"), new("OverrideSpawnLimitPercentage", "False"), new("SpawnLimitPercentage", "1.0")],
+            "ConfigOverrideSupplyCrateItems" => [new("SupplyCrateClassString", "\"\""), new("MinItemSets", "1"), new("MaxItemSets", "1"), new("ItemSets", "()")],
+            "LevelExperienceRampOverrides" => [new("ExperiencePointsForLevel[0]", "0")],
+            _ when ClassCategory is not null => [new("ClassName", "\"\""), new("Multiplier", "1")],
+            _ => [new("NPCSpawnEntriesContainerClassString", "\"\""), new("NPCSpawnEntries", "()"), new("NPCSpawnLimits", "()")]
+        };
+    }
+
+    private void Edit(int index)
+    {
+        Cancel();
+        try
+        {
+            if (ScalarRule)
+                ScalarDraft = Values[index];
+            else
+                Fields = ArkTuple.Parse(Values[index]).Select(field => new DraftField(field.Name, field.Value)).ToList();
+            Index = index;
+        }
+        catch (ManagerException exception) { Error = exception.Message + " This entry can still be edited in Raw values."; }
+    }
+
+    private async Task Save()
+    {
+        if (Fields is null && ScalarDraft is null) return;
+        try
+        {
+            var updated = Values.ToList();
+            var rule = ScalarDraft is { } scalar ? ValidateScalar(scalar)
+                : ArkTuple.Format(Fields!.Select(field => new ArkTupleField(field.Name.Trim(), field.Value)));
+            if (!ScalarRule)
+                ArkRuleValidation.Validate(RuleKey, rule);
+            if (Index is int index) updated[index] = rule;
+            else updated.Add(rule);
+            await ValuesChanged.InvokeAsync(updated);
+            Cancel();
+        }
+        catch (ManagerException exception) { Error = exception.Message; }
+    }
+
+    private string ValidateScalar(string value)
+    {
+        value = value.Trim();
+        if (TransferRule)
+        {
+            if (value.Length is < 1 or > 300 || value.Any(character =>
+                !char.IsAsciiLetterOrDigit(character) && character is not ('_' or '.' or '/' or ':' or '-')))
+                throw new ManagerException("Enter an ARK creature class.");
+            return value;
+        }
+        if (!long.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number))
+            throw new ManagerException("Enter a non-negative whole number.");
+        return number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private async Task Remove(int index)
+    {
+        Cancel();
+        await ValuesChanged.InvokeAsync(Values.Where((_, position) => position != index).ToArray());
+    }
+
+    private async Task SetRaw(ChangeEventArgs args)
+    {
+        Cancel();
+        var values = (args.Value?.ToString() ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        await ValuesChanged.InvokeAsync(values);
+    }
+
+    private void Cancel()
+    {
+        Fields = null;
+        ScalarDraft = null;
+        Index = null;
+        Error = null;
+
+    }
+    private static string Summary(string value) => value.Length > 100 ? value[..100] + "…" : value;
+
+    private sealed class DraftField(string name = "", string value = "")
+    {
+        public string Name { get; set; } = name;
+        public string Value { get; set; } = value;
+    }
+}

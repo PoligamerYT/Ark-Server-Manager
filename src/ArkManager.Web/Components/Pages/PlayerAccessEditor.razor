@@ -1,0 +1,70 @@
+@inject PortalText UiText
+@inject PortalText Language
+@inject ServerManager Manager
+
+<section class="panel form-stack">
+    <div class="panel-heading"><div><h2>@Language["Player access lists"]</h2><p>Enter one 17-digit Steam account ID per line.</p></div></div>
+    <div class="form-stack"><label for="player-access-kind">Access list</label>
+        <select id="player-access-kind" @bind="Kind" @bind:after="Load">
+            <option value="administrators">Administrators</option>
+            <option value="exclusive">Exclusive join</option>
+            <option value="reserved">Reserved slots</option>
+        </select>
+    </div>
+    @if (Kind == "exclusive")
+    {
+        <p class="muted">Enable the exclusive join flag under Administration to use this list.</p>
+    }
+    <label>Steam account IDs<textarea class="mono" spellcheck="false" rows="6" disabled="@(!CanEdit)" @bind="Draft" @bind:event="oninput"></textarea></label>
+    <div class="actions">
+        <button @onclick="Load">Reload access list</button>
+        <button class="primary" disabled="@(!CanEdit || Original is null || Original.Text == Draft)" @onclick="Save">@UiText["Save access list"]</button>
+    </div>
+    @if (!CanEdit) { <p class="muted">Stop the server before editing access lists.</p> }
+    @if (Message is not null) { <p role="status" class="notice @(IsError ? "error" : "")">@Message</p> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid ProfileId { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
+    private string Kind = "administrators";
+    private string Draft = "";
+    private ConfigFile? Original;
+    private string? Message;
+    private bool IsError;
+
+    protected override void OnInitialized() => Load();
+
+    private void Load()
+    {
+        Original = null;
+        Draft = "";
+        Message = null;
+        try
+        {
+            Original = Manager.ReadPlayerAccess(ProfileId, Kind);
+            Draft = Original.Text;
+        }
+        catch (Exception exception) { ShowError(exception); }
+    }
+
+    private void Save()
+    {
+        if (Original is null || !CanEdit)
+            return;
+        try
+        {
+            Original = Manager.SavePlayerAccess(ProfileId, Kind, new(Draft, Original.Version));
+            Draft = Original.Text;
+            Message = "Access list saved.";
+            IsError = false;
+        }
+        catch (Exception exception) { ShowError(exception); }
+    }
+
+    private void ShowError(Exception exception)
+    {
+        Message = ServerManager.Error(exception);
+        IsError = true;
+    }
+}

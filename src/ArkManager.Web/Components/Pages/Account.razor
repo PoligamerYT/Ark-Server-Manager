@@ -1,0 +1,26 @@
+@page "/account"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+
+@inject PortalText Language
+<PageTitle>@Language["Administrator password"] · ARK Server Manager</PageTitle>
+<main class="signin">
+    <form method="post" action="/session/password">
+        <AntiforgeryToken />
+        <h1>@Language["Administrator password"]</h1>
+        <input name="username" value="admin" autocomplete="username" type="text" class="sr-only" tabindex="-1" readonly aria-label="@Language["Username"]" />
+        <label>@Language["Current password"]<input name="current" type="password" autocomplete="current-password" required /></label>
+        <label>@Language["New password"]<input name="next" type="password" autocomplete="new-password" minlength="12" maxlength="256" required /></label>
+        <label>@Language["Confirm new password"]<input name="confirm" type="password" autocomplete="new-password" minlength="12" maxlength="256" required /></label>
+        @if (Failed == "1")
+        {
+            <p class="notice error" role="alert">@Language["Check the current password and confirm a new password of 12–256 characters."]</p>
+        }
+        <button type="submit" class="primary">@Language["Change password"]</button>
+        <a href="/" data-enhance-nav="false">@Language["Return to manager"]</a>
+    </form>
+</main>
+
+@code {
+    [SupplyParameterFromQuery] public string? Failed { get; set; }
+}
+

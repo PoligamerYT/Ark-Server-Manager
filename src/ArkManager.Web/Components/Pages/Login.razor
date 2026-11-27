@@ -1,0 +1,36 @@
+@page "/login"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@inject PortalText Language
+<PageTitle>@Language["Sign in"] · ARK Server Manager</PageTitle>
+
+<main class="signin"><div class="signin-stack">
+    <form method="post" action="/session/login">
+        <AntiforgeryToken />
+        <div class="brand-mark"><img src="asm.ico" alt="" /></div>
+        <h1>ARK Server Manager</h1>
+        <label class="sr-only" for="admin-name">@Language["Username"]</label>
+        <input class="sr-only" id="admin-name" name="username" value="admin" autocomplete="username" tabindex="-1" readonly />
+        <label for="password">@Language["Administrator password"]</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required autofocus />
+        @if (Changed == "1")
+        {
+            <p class="notice" role="status">@Language["Password changed. Sign in with your new password."]</p>
+        }
+        @if (Failed == "1")
+        {
+            <p class="notice error" role="alert">@Language["The password was incorrect."]</p>
+        }
+        <button type="submit" class="primary">@Language["Sign in"]</button>
+    </form>
+    <LanguagePicker OnLogin="true" />
+</div></main>
+
+@code {
+    [SupplyParameterFromQuery] public string? Changed { get; set; }
+    [SupplyParameterFromQuery] public string? Failed { get; set; }
+}
+
+
+
+
+

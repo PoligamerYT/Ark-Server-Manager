@@ -1,0 +1,8 @@
+{
+  "name": "ark-manager-web-tests",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node smoke.mjs" },
+  "devDependencies": { "playwright-core": "1.62.0" }
+}
+

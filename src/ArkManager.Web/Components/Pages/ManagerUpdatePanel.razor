@@ -1,0 +1,61 @@
+@inject PortalText UiText
+@implements IDisposable
+@inject ManagerUpdates Updates
+
+<section class="panel">
+    <div class="panel-heading">
+        <div><h2>@UiText["Manager updates"]</h2><p>Installed version @ManagerUpdates.Current</p></div>
+        <button @onclick="Check" disabled="@(!Updates.Configured || Busy)">@((Busy ? "Checking…" : UiText["Check for updates"]))</button>
+    </div>
+    @if (!Updates.Configured)
+    {
+        <p class="muted">Configure Manager:ReleaseManifestUrl to enable update checks.</p>
+    }
+    @if (Message is not null)
+    {
+        <p role="status" class="notice @(Error ? "error" : "")">@Message</p>
+    }
+    @if (Release is { } release && release.Version > ManagerUpdates.Current)
+    {
+        <div class="form-stack">
+            <div><a class="button" href="@release.Package.AbsoluteUri" rel="noreferrer" data-enhance-nav="false">Download @release.Version</a></div>
+            <label>SHA-256 <input class="mono" readonly value="@release.Sha256" /></label>
+        </div>
+    }
+</section>
+
+@code {
+    private readonly CancellationTokenSource Close = new();
+    private bool Busy;
+    private bool Error;
+    private string? Message;
+    private ManagerRelease? Release;
+
+    private async Task Check()
+    {
+        Busy = true;
+        Error = false;
+        Release = null;
+        Message = null;
+        var token = Close.Token;
+        try
+        {
+            Release = await Updates.CheckAsync(token);
+            Message = Release.Version > ManagerUpdates.Current
+                ? $"Manager version {Release.Version} is available." : "This manager is up to date.";
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            Error = true;
+            Message = exception is ManagerException known ? known.Message : "The release manifest could not be read.";
+        }
+        finally { Busy = false; }
+    }
+
+    public void Dispose()
+    {
+        Close.Cancel();
+        Close.Dispose();
+    }
+}

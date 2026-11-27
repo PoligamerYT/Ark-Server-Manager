@@ -1,0 +1,22 @@
+[Unit]
+Description=ARK Server Manager Web
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=arkmanager
+Group=arkmanager
+WorkingDirectory=/opt/arkmanager
+ExecStart=/opt/arkmanager/ArkManager.Web
+Environment=Manager__DataPath=/var/lib/arkmanager
+Environment=ASPNETCORE_URLS=http://127.0.0.1:5080
+UMask=0077
+Restart=on-failure
+RestartSec=5
+KillMode=process
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+

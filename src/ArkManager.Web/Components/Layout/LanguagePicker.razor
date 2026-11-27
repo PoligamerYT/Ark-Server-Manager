@@ -1,0 +1,20 @@
+@using System.Globalization
+@inject PortalText Text
+
+<form class="language-picker" method="post" action="/session/language" data-enhance="false">
+    <AntiforgeryToken />
+    <input type="hidden" name="page" value="@(OnLogin ? "login" : "manager")" />
+    <label for="portal-language">@Text["Language"]</label>
+    <select name="culture" id="portal-language">
+        @foreach (var language in PortalText.Languages)
+        {
+            <option value="@language.Culture" selected="@(Language == language.Culture)">@language.Name</option>
+        }
+    </select>
+    <button type="submit">@Text["Apply language"]</button>
+</form>
+
+@code {
+    [Parameter] public bool OnLogin { get; set; }
+    private static string Language => CultureInfo.CurrentUICulture.Name;
+}

@@ -1,0 +1,83 @@
+# ARK Server Manager Web
+
+A C# and ASP.NET Core 10 manager for ARK: Survival Evolved dedicated servers. The Blazor interface groups work by server profile and retains the original manager’s Administration and configuration workflows.
+
+## Run locally
+
+Install the .NET 10 SDK. Set `ARK_MANAGER_ADMIN_PASSWORD` in your environment to a private password of at least 12 characters before the first launch. The application stores a password hash in its data directory.
+
+```text
+dotnet run --project src/ArkManager.Web --no-launch-profile
+```
+
+Open [ARK Server Manager Web](http://127.0.0.1:5080), sign in, then create or import a profile. Use **Manager settings** to install the SteamCMD launcher or discover the one configured on the host. Choose a server directory under a configured server root, then use **Administration** to install or start the server. Configure `RCONEnabled`, `RCONPort`, and `ServerAdminPassword` in **Configuration** for graceful shutdown and console access.
+
+The manager serves loopback HTTP by default. The game’s ports and the manager’s web port are configured independently. Set up explicit HTTPS access before using the manager from another machine.
+
+## Documentation
+
+- [Feature matrix](docs/FEATURE_MATRIX.md) records implementation and evidence for each workflow.
+- [Settings inventory](docs/SETTINGS_INVENTORY.md) records mappings, defaults and unresolved legacy behavior.
+- [Reverse engineering](docs/REVERSE_ENGINEERING.md) identifies the reference build and the inspected components.
+- [UI reference](docs/UI_REFERENCE.md) maps the legacy windows to the web interface.
+- [Architecture](docs/ARCHITECTURE.md) covers state, host processes and the API.
+- [Windows setup](docs/WINDOWS_SETUP.md) and [Linux setup](docs/LINUX_SETUP.md) cover hosting and release builds.
+- [Migration](docs/MIGRATION.md) covers reuse of existing servers and saved games.
+- [Validation](docs/VALIDATION.md) distinguishes test fixtures and dedicated-server results.
+
+## Integrations
+
+Set `Manager__GameDataPath` to an existing ASM `GameData` folder to enable the game data browser. Set `Manager__DiscordWebhookUrl` on the host to enable Discord operation notifications. The webhook URL contains a secret and belongs in private host configuration. [Discord webhook documentation](https://docs.discord.com/developers/resources/webhook#execute-webhook)
+
+For email notices, set the host, port, sender and recipients under the Manager:Smtp section. SMTP uses STARTTLS by default. For implicit TLS, set ImplicitTls to true and configure the relay port, commonly 465. Set Username and Password together when the relay requires authentication. The To field accepts a comma-separated list of mailboxes.
+
+For Discord slash commands install a Discord application with bot and application-command access in your server. Set Manager:DiscordBot:Token, Manager:DiscordBot:GuildId and Manager:DiscordBot:OperatorIds. The bot registers /ark in that guild. Authorized operators can list profiles and check status using an exact name or profile ID. To permit operations explicitly, set Manager:DiscordBot:AllowedOperations with entries drawn from start, stop, restart, backup and update. With environment variables, replace colons with double underscores and append __0, __1 and so on for array entries. Store the bot token and SMTP password in private host configuration.
+
+## Build and test
+
+```text
+dotnet build ARK-Server-Manager-Web.sln
+dotnet test ARK-Server-Manager-Web.sln
+```
+
+The browser test needs a disposable running manager and Microsoft Edge or a Chromium executable. Set `ARK_TEST_URL` and `ARK_TEST_PASSWORD` for that manager. Set `ARK_TEST_BROWSER` to an absolute browser executable path if needed.
+
+```text
+npm ci --prefix tests/ArkManager.WebTests
+npm test --prefix tests/ArkManager.WebTests
+```
+
+The application still has parity gaps, particularly in specialized editors and desktop integrations. Check the feature matrix before migrating a production server.
+
+
+## Manager releases
+
+Set Manager__ReleaseManifestUrl to an HTTPS URL controlled by the release operator. The **Manager updates** panel compares that manifest’s version to the running build and displays the platform download and SHA-256. The manifest uses this structure.
+
+~~~json
+{
+  "version": "1.2.0",
+  "assets": {
+    "win-x64": { "url": "ark-manager-web-win-x64.zip", "sha256": "<64 hex digits>" },
+    "linux-x64": { "url": "ark-manager-web-linux-x64.tar.gz", "sha256": "<64 hex digits>" }
+  }
+}
+~~~
+
+Host the downloads on the same HTTPS origin as the manifest. Apply upgrades through the Windows or Linux deployment procedure.
+
+Set Manager__PublicGameAddress to the external IPv4 address used by Steam. The read-only check in a profile’s **Administration** tab queries the Steam directory for that address and profile query port. [Steamworks server directory](https://partner.steamgames.com/doc/webapi/isteamapps#GetServersAtAddress)
+
+Choose English, Spanish, or Brazilian Portuguese from sign-in or **Manager settings**. The language is saved in the browser.
+
+## Host-managed extensions and updates
+
+Set Manager__AllowedServerExecutables__0 and subsequent entries to approved relative binaries such as custom/ArkServer.exe. Select one under the server's **Administration** tab. Keep the binary and its dependencies in the corresponding installation directory. SteamCMD continues to verify its standard installation path.
+
+Use **Game data → Manage catalog files** to import or remove .gamedata files, refresh the catalog and validate it. Imports are stored in the web manager data directory. Reloading combines them with the host catalog.
+
+To send events to a plug-in, configure a Manager:Plugins entry with a unique Code and an HTTPS Endpoint. Name, Token and an Events allowlist are optional. The endpoint receives JSON POSTs with schema, plugin, type, at, profile ID, profile name and optional operation, result or value fields. The manager sends initialize and shutdown lifecycle events and supports startup, shutdown, restart, backup, updateResults, announcement, error, operation, serverStatusChange and onlinePlayerCountChanged. The initialization event carries profile IDs and names. View delivery status in **Manager settings**.
+
+On Windows, configure LegacyAlertSpool: true for an alert plug-in code in place of Endpoint. Run deploy/Legacy-AlertAdapter.ps1 in Windows PowerShell 5.1 with -STA. Supply -LegacyDirectory, -PluginDll, -DataDirectory and -Code. Use -Configure to open the plug-in’s original configuration window. Only run plug-in binaries that you trust to execute on the host.
+
+To automate manager upgrades, schedule deploy/Update-Manager.ps1 in PowerShell 7 on Windows or Linux under an account that can restart the manager service. Supply -Installation, -DataDirectory and -Manifest. Keep persistent data and scheduled launcher configuration outside the replaceable release directory. The updater requires an operator-controlled HTTPS manifest and a matching package checksum. It stages the package, verifies the version reported by the new service, and restores the previous release if activation fails.

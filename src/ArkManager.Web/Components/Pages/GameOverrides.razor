@@ -1,0 +1,194 @@
+@inject PortalText UiText
+@using System.Globalization
+@inject GameDataLibrary Library
+
+<details open>
+    <summary>Per-level stat multipliers</summary>
+    <div class="settings-grid">
+        <label>Stat group
+            <select @bind="StatGroup">
+                @foreach (var group in Groups) { <option value="@group.Key">@group.Label</option> }
+            </select>
+        </label>
+    </div>
+    <div class="settings-grid">
+        @for (var index = 0; index < Stats.Length; index++)
+        {
+            var stat = Stats[index];
+            var key = StatGroup + "[" + index + "]";
+            <label>@stat
+                <input type="number" step="@(StatGroup.StartsWith("Mutagen", StringComparison.Ordinal) ? "1" : "any")" value="@IniDocument.Get(Text, Section, key)"
+                       placeholder="Game default" @onchange="args => SetStat(key, args.Value?.ToString())" />
+            </label>
+        }
+    </div>
+</details>
+
+<details open>
+    <summary>Engrams, spawn and item overrides</summary>
+    <div class="settings-grid">
+        <label>Override type
+            <select @bind="OverrideKey">
+                @foreach (var entry in Overrides) { <option value="@entry.Key">@entry.Label</option> }
+            </select>
+        </label>
+        <ArkRuleEditor @key="OverrideKey" RuleKey="@OverrideKey" Values="@IniDocument.GetValues(Text, Section, OverrideKey)"
+                       ValuesChanged="SetOverrides" />
+    </div>
+</details>
+
+<details>
+    <summary>@UiText["Experience caps"]</summary>
+    <div class="settings-grid">
+        @foreach (var cap in ExperienceCaps)
+        {
+            <label>@cap.Label
+                <input type="number" min="0" step="1" value="@IniDocument.Get(Text, Section, cap.Key)"
+                       placeholder="@ExperienceDefault(cap.Key)" @onchange="args => SetExperienceCap(cap.Key, args.Value?.ToString())" />
+            </label>
+        }
+    </div>
+</details>
+
+<details>
+    <summary>@UiText["Procedural terrain"]</summary>
+    <div class="settings-grid">
+        <label>Terrain property
+            <select @bind="TerrainProperty">
+                @foreach (var field in ProceduralTerrain.Fields)
+                {
+                    <option value="@field.Property">@field.Key</option>
+                }
+            </select>
+        </label>
+        @{
+            var selected = ProceduralTerrain.Fields.First(field => field.Property == TerrainProperty);
+            var terrain = IniDocument.Get(Text, Section, ProceduralTerrain.Key);
+        }
+        <label>Terrain value
+            <input @key="TerrainProperty" class="mono" value="@ProceduralTerrain.Value(terrain, selected.Key)"
+                   placeholder="@(selected.Kind == TerrainKind.XY ? "(X=0,Y=0)" : selected.Kind == TerrainKind.XYZ ? "(X=1,Y=1,Z=1)" : null)"
+                   @onchange="args => UpdateTerrain(selected, args.Value?.ToString())" />
+        </label>
+    </div>
+</details>
+
+@if (Error is not null)
+{
+    <p class="notice error" role="alert">@Error</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter] public EventCallback<string> TextChanged { get; set; }
+
+    private const string Section = "/Script/ShooterGame.ShooterGameMode";
+    private static readonly (string Label, string Key)[] Groups =
+    [
+        ("Players", "PerLevelStatsMultiplier_Player"),
+        ("Wild creatures", "PerLevelStatsMultiplier_DinoWild"),
+        ("Tamed creatures", "PerLevelStatsMultiplier_DinoTamed"),
+        ("Taming additive bonus", "PerLevelStatsMultiplier_DinoTamed_Add"),
+        ("Taming affinity bonus", "PerLevelStatsMultiplier_DinoTamed_Affinity"),
+        ("Player base stats", "PlayerBaseStatMultipliers"),
+        ("Mutagen bonuses", "MutagenLevelBoost"),
+        ("Bred creature mutagen bonuses", "MutagenLevelBoost_Bred")
+    ];
+    private static readonly string[] Stats =
+    [
+        "Health", "Stamina", "Torpidity", "Oxygen", "Food", "Water", "Temperature",
+        "Weight", "Melee damage", "Movement speed", "Fortitude", "Crafting skill"
+    ];
+    private static readonly (string Label, string Key)[] Overrides =
+    [
+        ("Named engrams", "OverrideNamedEngramEntries"),
+        ("Engram auto-unlocks", "EngramEntryAutoUnlocks"),
+        ("Crafting costs", "ConfigOverrideItemCraftingCosts"),
+        ("Item stack size", "ConfigOverrideItemMaxQuantity"),
+        ("Supply crates", "ConfigOverrideSupplyCrateItems"),
+        ("Add spawn entries", "ConfigAddNPCSpawnEntriesContainer"),
+        ("Subtract spawn entries", "ConfigSubtractNPCSpawnEntriesContainer"),
+        ("Replace spawn entries", "ConfigOverrideNPCSpawnEntriesContainer"),
+        ("Creature replacements", "NPCReplacements"),
+        ("Creature spawn weights", "DinoSpawnWeightMultipliers"),
+        ("Level experience ramps", "LevelExperienceRampOverrides"),
+        ("Engram points per level", "OverridePlayerLevelEngramPoints"),
+        ("Creatures blocked from transfer", "PreventTransferForClassNames"),
+        ("Excluded item indices", "ExcludeItemIndices"),
+        ("Creatures blocked from taming", "PreventDinoTameClassNames"),
+        ("Creatures blocked from breeding", "PreventBreedingForClassNames"),
+        ("Wild creature class damage", "DinoClassDamageMultipliers"),
+        ("Wild creature class resistance", "DinoClassResistanceMultipliers"),
+        ("Tamed creature class damage", "TamedDinoClassDamageMultipliers"),
+        ("Tamed creature class resistance", "TamedDinoClassResistanceMultipliers"),
+        ("Harvest resource multipliers", "HarvestResourceItemAmountClassMultipliers")
+    ];
+
+    private static readonly (string Label, string Key)[] ExperienceCaps =
+    [
+        ("Maximum player experience", "OverrideMaxExperiencePointsPlayer"),
+        ("Maximum creature experience", "OverrideMaxExperiencePointsDino")
+    ];
+
+    private string StatGroup = Groups[0].Key;
+    private string OverrideKey = Overrides[0].Key;
+    private string? Error;
+    private string TerrainProperty = ProceduralTerrain.Fields[0].Property;
+
+    private async Task UpdateTerrain(TerrainField field, string? value)
+    {
+        try
+        {
+            var updated = ProceduralTerrain.Set(IniDocument.Get(Text, Section, ProceduralTerrain.Key), field, value);
+            await TextChanged.InvokeAsync(IniDocument.Set(Text, Section, ProceduralTerrain.Key, updated));
+            Error = null;
+        }
+        catch (ManagerException exception) { Error = exception.Message; }
+    }
+
+    private string ExperienceDefault(string key)
+    {
+        try { return Library.ExperienceCap(key == "OverrideMaxExperiencePointsDino")?.ToString(CultureInfo.InvariantCulture) ?? "Game default"; }
+        catch (Exception exception) when (exception is ManagerException or IOException or System.Text.Json.JsonException) { return "Game default"; }
+    }
+
+    private async Task SetExperienceCap(string key, string? value)
+    {
+        if (!string.IsNullOrEmpty(value) && !long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+        {
+            Error = "Enter a non-negative whole number for the experience cap.";
+            return;
+        }
+        Error = null;
+        await TextChanged.InvokeAsync(IniDocument.Set(Text, Section, key, string.IsNullOrEmpty(value) ? null : value));
+    }
+
+    private async Task SetStat(string key, string? value)
+    {
+        if (StatGroup.StartsWith("Mutagen", StringComparison.Ordinal) && !string.IsNullOrEmpty(value) &&
+            !int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+        {
+            Error = "Enter a non-negative whole number for the mutagen bonus.";
+            return;
+        }
+        if (!string.IsNullOrEmpty(value) &&
+            (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) || !double.IsFinite(parsed)))
+        {
+            Error = "Enter a finite number for the multiplier.";
+            return;
+        }
+        Error = null;
+        await TextChanged.InvokeAsync(IniDocument.Set(Text, Section, key, string.IsNullOrEmpty(value) ? null : value));
+    }
+
+    private async Task SetOverrides(IReadOnlyList<string> values)
+    {
+        try
+        {
+            await TextChanged.InvokeAsync(IniDocument.SetValues(Text, Section, OverrideKey, values));
+            Error = null;
+        }
+        catch (ManagerException ex) { Error = ex.Message; }
+    }
+}
+

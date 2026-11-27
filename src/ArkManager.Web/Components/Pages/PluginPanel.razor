@@ -1,0 +1,30 @@
+@inject PortalText UiText
+@inject PluginHub Plugins
+
+<section class="panel">
+    <div class="panel-heading">
+        <div><h2>@UiText["Plug-ins"]</h2><p>Host-configured integrations and event delivery.</p></div>
+        <button @onclick="Refresh">@UiText["Refresh plug-in status"]</button>
+    </div>
+    @if (Installed.Count == 0) { <p class="empty">@UiText["No plug-ins configured."]</p> }
+    else
+    {
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>@UiText["Name"]</th><th>@UiText["Status"]</th><th>Last response</th></tr></thead>
+                <tbody>
+                @foreach (var plugin in Installed)
+                {
+                    <tr @key="plugin.Code"><td>@plugin.Name</td><td>@plugin.Status</td><td>@plugin.Updated?.ToLocalTime().ToString("g")</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private IReadOnlyList<PluginStatus> Installed = [];
+    protected override void OnInitialized() => Refresh();
+    private void Refresh() => Installed = Plugins.Status();
+}

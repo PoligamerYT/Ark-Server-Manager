@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ArkManager.Core\ArkManager.Core.csproj" />
+    <ProjectReference Include="..\..\src\ArkManager.Infrastructure\ArkManager.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../ArkManager.ProcessFixture/ArkManager.ProcessFixture.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <Target Name="CopyDedicatedFixture" AfterTargets="Build">
+    <ItemGroup>
+      <DedicatedFixture Include="../ArkManager.ProcessFixture/bin/$(Configuration)/$(TargetFramework)/ShooterGameServer*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DedicatedFixture)" DestinationFolder="$(OutputPath)DedicatedFixture" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

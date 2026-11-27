@@ -1,0 +1,387 @@
+@inject PortalText UiText
+@inject PortalText Language
+@using ArkManager.Core
+@using ArkManager.Infrastructure
+@inject ServerManager Manager
+@inject SettingsCatalog Catalog
+@inject SettingsPresets Presets
+
+<section class="panel">
+    <div class="panel-heading">
+        <div><h2>@Language["Server configuration"]</h2><p>Edit the active platform’s INI files.</p></div>
+        <div class="actions">
+            <button @onclick="Load">Reload</button>
+            <button class="primary" disabled="@(!Dirty || !CanEdit)" @onclick="Save">@Language["Save configuration"]</button>
+        </div>
+    </div>
+    @if (Message.Length > 0) { <p class="notice @(IsError ? "error" : "")" role="status">@Message</p> }
+    @if (!CanEdit) { <p class="notice">Stop the server and wait for operations to finish before saving.</p> }
+    <div class="editor-toolbar">
+        <label>Configuration file
+            <select value="@Kind" @onchange="SwitchFile">
+                <option value="GameUserSettings">GameUserSettings.ini</option>
+                <option value="Game">Game.ini</option>
+                <option value="Engine">Engine.ini</option>
+            </select>
+        </label>
+        <label class="switch"><input type="checkbox" @bind="Raw" /> @Language["Raw editor"]</label>
+        @if (!Raw && Kind == "Game")
+        {
+            <label class="switch"><input type="checkbox" @bind="Advanced" /> Game overrides</label>
+        }
+        @if (!Raw && Kind != "Engine" && !(Advanced && Kind == "Game"))
+        {
+            <label class="search">@Language["Find setting"]<input type="search" placeholder="Search by name, section or category" @bind="Search" @bind:event="oninput" /></label>
+        }
+    </div>
+    @if (!Raw && Kind != "Engine" && Sources.Count > 0)
+    {
+        <details>
+            <summary>Copy settings from another profile</summary>
+            <div class="settings-grid">
+                <label>Source profile
+                    <select @bind="SourceId">
+                        <option value="">Select a profile</option>
+                        @foreach (var profile in Sources) { <option value="@profile.Id">@profile.Name</option> }
+                    </select>
+                </label>
+                <label>Settings category
+                    <select @bind="CopyCategory">
+                        <option value="">All scalar settings in this file</option>
+                        @foreach (var category in Catalog.Entries.Where(entry => entry.File == Kind).Select(entry => entry.Category).Distinct())
+                        { <option value="@category">@Title(category)</option> }
+                    </select>
+                </label>
+                <div class="actions"><button disabled="@(!CanEdit || SourceId.Length == 0)" @onclick="CopySettings">Copy into draft</button></div>
+            </div>
+        </details>
+    }
+        <details>
+            <summary>@UiText["Import settings from an ASM profile"]</summary>
+            <label>ASM profile file <InputFile OnChange="ImportSettings" accept=".profile,.json" disabled="@(!CanEdit)" /></label>
+            <p>Import supported values into the selected INI draft. Review the draft before saving.</p>
+        </details>
+    @if (Kind != "Engine")
+    {
+        <details>
+            <summary>@UiText["Gameplay presets"]</summary>
+            <div class="settings-grid">
+                <label>Preset name<input @bind="PresetName" maxlength="80" /></label>
+                <label>Category
+                    <select @bind="PresetCategory">
+                        <option value="">All gameplay categories</option>
+                        @foreach (var category in Catalog.Entries.Where(entry => entry.File == Kind && entry.Category != "Administration").Select(entry => entry.Category).Distinct())
+                        { <option value="@category">@Title(category)</option> }
+                    </select>
+                </label>
+                <div class="actions"><button @onclick="SavePreset">Save draft as preset</button></div>
+                <label>Saved preset
+                    <select @bind="PresetId" @bind:after="() => ConfirmPresetRemoval = false">
+                        <option value="">Select a preset</option>
+                        @foreach (var preset in AvailablePresets) { <option value="@preset.Id">@preset.Name</option> }
+                    </select>
+                </label>
+                <div class="actions">
+                    <button disabled="@(!CanEdit || PresetId.Length == 0)" @onclick="ApplyPreset">Apply to draft</button>
+                    @if (ConfirmPresetRemoval) { <button class="danger" @onclick="DeletePreset">Confirm removal</button> }
+                    else { <button disabled="@(PresetId.Length == 0)" @onclick="() => ConfirmPresetRemoval = true">Remove preset</button> }
+                </div>
+            </div>
+        </details>
+    }
+    @if (Raw || Kind == "Engine")
+    {
+        <label class="sr-only" for="raw-config">INI contents</label>
+        <textarea class="editor mono" id="raw-config" spellcheck="false" @bind="Text" @bind:event="oninput"></textarea>
+    }
+    else if (Advanced && Kind == "Game")
+    {
+        <GameOverrides @bind-Text="Text" />
+    }
+    else
+    {
+        var groups = Catalog.Entries.Where(Matches).GroupBy(entry => entry.Category).ToArray();
+        @if (groups.Length == 0) { <p class="empty">No matching settings.</p> }
+        @foreach (var group in groups)
+        {
+            <details @key="group.Key" open="@(Search.Length > 0 || group.Key == "Administration")">
+                <summary>@Title(group.Key) <span>@group.Count()</span></summary>
+                <div class="settings-grid">
+                    @foreach (var entry in group)
+                    {
+                        var value = Value(entry);
+                        var dependency = RequiredSetting(entry);
+                        var enabled = IsEnabled(dependency);
+                        var sensitive = entry.Key.Contains("Password", StringComparison.OrdinalIgnoreCase);
+                        <div class="setting" @key="entry.Key + entry.Section">
+                            <label title="@Hint(entry)">
+                                <span>@Title(entry.Property)</span>
+                                @if (entry.Type.StartsWith("bool", StringComparison.Ordinal))
+                                {
+                                    <select disabled="@(!enabled)" value="@Choice(entry, value)" @onchange="e => Change(entry, e.Value?.ToString())">
+                                        <option value="">Game default</option><option value="True">True</option><option value="False">False</option>
+                                    </select>
+                                }
+                                else if (LegacySettingRules.Multiline(entry))
+                                {
+                                    <textarea rows="4" maxlength="4096" disabled="@(!enabled)"
+                                              @onchange="e => Change(entry, e.Value?.ToString())">@LegacySettingRules.ToEditor(entry, value)</textarea>
+                                }
+                                else
+                                {
+                                    <input type="@(sensitive ? "password" : entry.Type.StartsWith("int") || entry.Type.StartsWith("float") || entry.Type.StartsWith("double") ? "number" : "text")"
+                                           step="@(entry.Type.StartsWith("int") ? "1" : "any")" value="@LegacySettingRules.ToEditor(entry, value)" disabled="@(!enabled)"
+                                           min="@entry.Minimum?.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                           max="@entry.Maximum?.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                           placeholder="@entry.Default" @onchange="e => Change(entry, e.Value?.ToString())" />
+                                }
+                            </label>
+                            <small>@entry.Key · [@entry.Section]</small>
+                            @if (entry.Units is not null) { <small>@entry.Units</small> }
+                            @if (!enabled) { <small>Enable @Title(dependency!.Property) to edit this value.</small> }
+                            @if (value is not null)
+                            { <button class="text-button" @onclick="() => Change(entry, null)">Reset to game default</button> }
+                        </div>
+                    }
+                </div>
+            </details>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid ProfileId { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
+    private string Kind = "GameUserSettings";
+    private readonly Dictionary<string, (ConfigFile Original, string Text)> drafts = new();
+    private readonly Dictionary<string, string> otherFiles = new();
+    private IReadOnlyList<ServerProfile> Sources = [];
+    private string SourceId = "";
+    private string CopyCategory = "";
+    private string PresetName = "";
+    private string PresetCategory = "";
+    private string PresetId = "";
+    private bool ConfirmPresetRemoval;
+    private IReadOnlyList<SettingsPreset> AvailablePresets = [];
+    private ConfigFile Original = new("", "");
+    private string text = "";
+    private IReadOnlyDictionary<string, Dictionary<string, string>> sections = IniDocument.ReadSections("");
+    private string Text
+    {
+        get => text;
+        set
+        {
+            text = value;
+            sections = IniDocument.ReadSections(value);
+        }
+    }
+
+    private string? Value(SettingEntry entry) => sections.TryGetValue(entry.Section, out var values) &&
+        values.TryGetValue(entry.Key, out var value) ? value : null;
+    private string Search = "";
+    private bool Raw;
+    private bool Advanced;
+    private string Message = "";
+    private bool IsError;
+    private bool Dirty => Text != Original.Text;
+
+    protected override void OnInitialized()
+    {
+        Sources = Manager.Profiles().Where(profile => profile.Id != ProfileId).ToArray();
+        RefreshPresets();
+        Load();
+    }
+
+    private void SwitchFile(ChangeEventArgs args)
+    {
+        drafts[Kind] = (Original, Text);
+        Kind = args.Value?.ToString() ?? "GameUserSettings";
+        CopyCategory = "";
+        PresetCategory = "";
+        PresetId = "";
+        ConfirmPresetRemoval = false;
+        RefreshPresets();
+        if (drafts.TryGetValue(Kind, out var saved))
+        {
+            Original = saved.Original;
+            Text = saved.Text;
+            Message = "";
+        }
+        else
+            Load();
+    }
+
+    private async Task ImportSettings(InputFileChangeEventArgs args)
+    {
+        var file = Kind;
+        try
+        {
+            using var reader = new StreamReader(args.File.OpenReadStream(2_000_000));
+            var json = await reader.ReadToEndAsync();
+            if (!CanEdit || file != Kind)
+                return;
+            var (next, count) = LegacySettingsImport.Merge(json, Text, file, Catalog.Entries.Where(entry => entry.File == file));
+            Text = next;
+            Message = count == 0 ? "The profile contains no supported values for this file." :
+                $"Imported {count} ASM settings into the draft. Save the configuration to keep them.";
+            IsError = false;
+        }
+        catch (System.Text.Json.JsonException) { Message = "The selected file does not contain valid ASM JSON."; IsError = true; }
+        catch (Exception exception) { Message = ServerManager.Error(exception); IsError = true; }
+    }
+
+    private void RefreshPresets() => AvailablePresets = Presets.List(Kind);
+
+    private void SavePreset() => RunPreset(() =>
+    {
+        var preset = Presets.Save(PresetName, Kind, PresetCategory, Text);
+        RefreshPresets();
+        PresetId = preset.Id.ToString();
+        PresetName = "";
+        ConfirmPresetRemoval = false;
+    }, "Gameplay preset saved.");
+
+    private void ApplyPreset() => RunPreset(() => Text = Presets.Apply(Guid.Parse(PresetId), Kind, Text),
+        "Preset applied to the draft. Save the configuration to keep it.");
+
+    private void DeletePreset() => RunPreset(() =>
+    {
+        Presets.Delete(Guid.Parse(PresetId), Kind);
+        PresetId = "";
+        ConfirmPresetRemoval = false;
+        RefreshPresets();
+    }, "Gameplay preset removed.");
+
+    private void RunPreset(Action action, string message)
+    {
+        try { action(); Message = message; IsError = false; }
+        catch (Exception exception) { Message = ServerManager.Error(exception); IsError = true; }
+    }
+
+    private void CopySettings()
+    {
+        try
+        {
+            if (!Guid.TryParse(SourceId, out var id) || !Sources.Any(profile => profile.Id == id))
+                return;
+            var source = IniDocument.ReadSections(Manager.ReadConfig(id, Kind).Text);
+            var result = Text;
+            foreach (var setting in Catalog.Entries.Where(entry => entry.File == Kind &&
+                (CopyCategory.Length == 0 || entry.Category == CopyCategory)))
+            {
+                if (source.TryGetValue(setting.Section, out var keys) && keys.TryGetValue(setting.Key, out var value) &&
+                    !setting.Key.Contains("Password", StringComparison.OrdinalIgnoreCase))
+                    result = IniDocument.Set(result, setting.Section, setting.Key, value);
+            }
+            Text = result;
+            Message = "Settings copied into the draft. Save configuration to apply them.";
+            IsError = false;
+        }
+        catch (Exception ex) { Message = ServerManager.Error(ex); IsError = true; }
+    }
+
+    private void Load()
+    {
+        try
+        {
+            Original = Manager.ReadConfig(ProfileId, Kind);
+            Text = Original.Text;
+            Message = "";
+        }
+        catch (Exception ex) { Message = ServerManager.Error(ex); IsError = true; }
+    }
+
+    private void Save()
+    {
+        try
+        {
+            Original = Manager.SaveConfig(ProfileId, Kind, new(Text, Original.Version));
+            Message = "Configuration saved.";
+            IsError = false;
+        }
+        catch (Exception ex) { Message = ServerManager.Error(ex); IsError = true; }
+    }
+
+    private void Change(SettingEntry entry, string? value)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(value))
+            {
+                var type = entry.Type.TrimEnd('?');
+                var culture = System.Globalization.CultureInfo.InvariantCulture;
+                if (type == "int" && !int.TryParse(value, System.Globalization.NumberStyles.Integer, culture, out _))
+                    throw new ManagerException("Enter a whole number for this setting.");
+                if (type is "float" or "double" &&
+                    (!double.TryParse(value, System.Globalization.NumberStyles.Float, culture, out var number) || !double.IsFinite(number)))
+                    throw new ManagerException("Enter a finite number for this setting.");
+                if (entry.Minimum is double min && entry.Maximum is double max &&
+                    double.TryParse(value, System.Globalization.NumberStyles.Float, culture, out var ranged) &&
+                    (ranged < min || ranged > max))
+                    throw new ManagerException($"Enter a value between {min} and {max}.");
+            }
+            var encoded = LegacySettingRules.ToIni(entry, value);
+            var updated = IniDocument.Set(Text, entry.Section, entry.Key, encoded);
+            if (entry.Type.StartsWith("bool", StringComparison.Ordinal) && bool.TryParse(value, out var enabled) && !enabled)
+            {
+                foreach (var dependent in Catalog.Entries.Where(setting => setting.File == entry.File &&
+                             setting.Property != entry.Property && LegacySettingRules.Condition(setting) == entry.Property))
+                    updated = IniDocument.Set(updated, dependent.Section, dependent.Key, null);
+            }
+            Text = updated;
+            Message = "";
+        }
+        catch (Exception ex) { Message = ServerManager.Error(ex); IsError = true; }
+    }
+
+    private SettingEntry? RequiredSetting(SettingEntry entry)
+    {
+        var name = entry.Requires ?? LegacySettingRules.Condition(entry);
+        if (name is null || name == entry.Property)
+            return null;
+        return Catalog.Entries.FirstOrDefault(setting => setting.File == entry.File && setting.Property == name && setting.Type.StartsWith("bool"))
+            ?? Catalog.Entries.FirstOrDefault(setting => setting.Property == name && setting.Type.StartsWith("bool"));
+    }
+
+    private bool IsEnabled(SettingEntry? required)
+    {
+        if (required is null)
+            return true;
+        if (required.File == Kind)
+            return Choice(required, Value(required) ?? required.Default) != "False";
+        var source = drafts.TryGetValue(required.File, out var draft) ? draft.Text : OtherFile(required.File);
+        return Choice(required, IniDocument.Get(source, required.Section, required.Key) ?? required.Default) != "False";
+    }
+
+    private string OtherFile(string file)
+    {
+        if (otherFiles.TryGetValue(file, out var cached))
+            return cached;
+        try { return otherFiles[file] = Manager.ReadConfig(ProfileId, file).Text; }
+        catch (Exception exception) when (exception is ManagerException or IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    private bool Matches(SettingEntry entry) => entry.File == Kind &&
+        (Search.Length == 0 || new[] { entry.Property, Title(entry.Property), entry.Category, entry.Key, entry.Section }
+            .Any(item => item.Contains(Search, StringComparison.OrdinalIgnoreCase)));
+    private static bool EntryIsInverted(SettingEntry entry) => LegacySettingRules.Inverted(entry);
+    private static string Choice(SettingEntry entry, string? value) =>
+        bool.TryParse(value, out var parsed) ? (EntryIsInverted(entry) ? !parsed : parsed).ToString() : "";
+    private static string Hint(SettingEntry entry)
+    {
+        var defaultValue = EntryIsInverted(entry) ? Choice(entry, entry.Default) : entry.Default;
+        return (defaultValue.Length > 0 ? $"ASM default {defaultValue}. " : "") + entry.Rules;
+    }
+    private static string Title(string name)
+    {
+        name = System.Text.RegularExpressions.Regex.Replace(name, "([A-Z])([A-Z][a-z])", "$1 $2");
+        return System.Text.RegularExpressions.Regex.Replace(name, "([a-z0-9])([A-Z])", "$1 $2");
+    }
+}
+
+
+
+
+
+
+

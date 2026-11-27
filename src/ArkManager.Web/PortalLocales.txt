@@ -1,0 +1,102 @@
+Language|Sprache|Langue|Язык|Dil|语言
+Apply language|Sprache übernehmen|Appliquer la langue|Применить язык|Dili uygula|应用语言
+Sign in|Anmelden|Se connecter|Войти|Oturum aç|登录
+Sign out|Abmelden|Se déconnecter|Выйти|Oturumu kapat|退出
+Sign in again|Erneut anmelden|Se reconnecter|Войти снова|Yeniden oturum aç|重新登录
+Session ended|Sitzung beendet|Session terminée|Сеанс завершён|Oturum sona erdi|会话已结束
+Administrator password|Administratorpasswort|Mot de passe administrateur|Пароль администратора|Yönetici parolası|管理员密码
+Username|Benutzername|Nom d’utilisateur|Имя пользователя|Kullanıcı adı|用户名
+Current password|Aktuelles Passwort|Mot de passe actuel|Текущий пароль|Geçerli parola|当前密码
+New password|Neues Passwort|Nouveau mot de passe|Новый пароль|Yeni parola|新密码
+Confirm new password|Neues Passwort bestätigen|Confirmer le nouveau mot de passe|Подтвердите новый пароль|Yeni parolayı doğrula|确认新密码
+Change password|Passwort ändern|Modifier le mot de passe|Изменить пароль|Parolayı değiştir|更改密码
+Return to manager|Zurück zur Verwaltung|Retour au gestionnaire|Вернуться в панель управления|Yöneticiye dön|返回管理面板
+The password was incorrect.|Das Passwort ist falsch.|Le mot de passe est incorrect.|Пароль неверен.|Parola yanlış.|密码不正确。
+Password changed. Sign in with your new password.|Passwort geändert. Melden Sie sich mit dem neuen Passwort an.|Mot de passe modifié. Connectez-vous avec le nouveau mot de passe.|Пароль изменён. Войдите с новым паролем.|Parola değiştirildi. Yeni parolanızla oturum açın.|密码已更改。请使用新密码登录。
+Check the current password and confirm a new password of 12–256 characters.|Prüfen Sie das aktuelle Passwort und bestätigen Sie ein neues Passwort mit 12 bis 256 Zeichen.|Vérifiez le mot de passe actuel et confirmez un nouveau mot de passe de 12 à 256 caractères.|Проверьте текущий пароль и подтвердите новый пароль длиной от 12 до 256 символов.|Geçerli parolayı kontrol edin ve 12–256 karakterlik yeni parolayı doğrulayın.|请检查当前密码并确认长度为 12 到 256 个字符的新密码。
+SERVER PROFILES|SERVERPROFILE|PROFILS DE SERVEUR|ПРОФИЛИ СЕРВЕРОВ|SUNUCU PROFİLLERİ|服务器配置
+New profile|Neues Profil|Nouveau profil|Новый профиль|Yeni profil|新建配置
+No profiles yet|Noch keine Profile|Aucun profil pour le moment|Профилей пока нет|Henüz profil yok|暂无配置
+Import server|Server importieren|Importer un serveur|Импортировать сервер|Sunucuyu içe aktar|导入服务器
+Manager settings|Verwaltungseinstellungen|Paramètres du gestionnaire|Настройки панели управления|Yönetici ayarları|管理器设置
+Manager connected|Verwaltung verbunden|Gestionnaire connecté|Панель управления подключена|Yönetici bağlı|管理器已连接
+Workspace|Arbeitsbereich|Espace de travail|Рабочая область|Çalışma alanı|工作区
+Servers|Server|Serveurs|Серверы|Sunucular|服务器
+Administration|Verwaltung|Administration|Управление|Yönetim|管理
+Configuration|Konfiguration|Configuration|Конфигурация|Yapılandırma|配置
+Mods|Mods|Mods|Моды|Modlar|模组
+Console|Konsole|Console|Консоль|Konsol|控制台
+Backups|Sicherungen|Sauvegardes|Резервные копии|Yedekler|备份
+Scheduler|Aufgabenplanung|Planification|Планировщик|Zamanlayıcı|计划任务
+Activity|Aktivität|Activité|Активность|Etkinlik|活动
+Players and tribes|Spieler und Stämme|Joueurs et tribus|Игроки и племена|Oyuncular ve kabileler|玩家与部落
+Metrics|Messwerte|Métriques|Метрики|Ölçümler|指标
+Game data|Spieldaten|Données du jeu|Данные игры|Oyun verileri|游戏数据
+Application data|Anwendungsdaten|Données de l’application|Данные приложения|Uygulama verileri|应用数据
+Server roots|Server-Stammverzeichnisse|Répertoires racines des serveurs|Корневые папки серверов|Sunucu kök dizinleri|服务器根目录
+Backup destination|Sicherungsziel|Destination des sauvegardes|Место хранения резервных копий|Yedekleme hedefi|备份位置
+Cluster storage|Clusterspeicher|Stockage du cluster|Хранилище кластера|Küme depolama alanı|集群存储
+Game data library|Spieldatenbibliothek|Bibliothèque de données du jeu|Библиотека данных игры|Oyun verisi kitaplığı|游戏数据库
+Discord notifications|Discord-Benachrichtigungen|Notifications Discord|Уведомления Discord|Discord bildirimleri|Discord 通知
+Email notifications|E-Mail-Benachrichtigungen|Notifications par e-mail|Уведомления по почте|E-posta bildirimleri|电子邮件通知
+Access|Zugriff|Accès|Доступ|Erişim|访问
+Unavailable|Nicht verfügbar|Indisponible|Недоступно|Kullanılamıyor|不可用
+Switch theme|Design wechseln|Changer de thème|Сменить тему|Temayı değiştir|切换主题
+Start server|Server starten|Démarrer le serveur|Запустить сервер|Sunucuyu başlat|启动服务器
+Stop server|Server anhalten|Arrêter le serveur|Остановить сервер|Sunucuyu durdur|停止服务器
+Restart server|Server neu starten|Redémarrer le serveur|Перезапустить сервер|Sunucuyu yeniden başlat|重启服务器
+Save profile|Profil speichern|Enregistrer le profil|Сохранить профиль|Profili kaydet|保存配置
+Profile name|Profilname|Nom du profil|Имя профиля|Profil adı|配置名称
+Cancel|Abbrechen|Annuler|Отмена|İptal|取消
+Server configuration|Serverkonfiguration|Configuration du serveur|Конфигурация сервера|Sunucu yapılandırması|服务器配置
+Save configuration|Konfiguration speichern|Enregistrer la configuration|Сохранить конфигурацию|Yapılandırmayı kaydet|保存配置
+Configuration file|Konfigurationsdatei|Fichier de configuration|Файл конфигурации|Yapılandırma dosyası|配置文件
+Raw editor|Texteditor|Éditeur de texte|Текстовый редактор|Metin düzenleyici|文本编辑器
+Find setting|Einstellung suchen|Rechercher un paramètre|Найти параметр|Ayar bul|查找设置
+Process history|Prozessverlauf|Historique du processus|История процесса|İşlem geçmişi|进程历史
+Refresh readings|Messwerte aktualisieren|Actualiser les mesures|Обновить метрики|Ölçümleri yenile|刷新指标
+Saved players and tribes|Gespeicherte Spieler und Stämme|Joueurs et tribus enregistrés|Сохранённые игроки и племена|Kayıtlı oyuncular ve kabileler|已保存的玩家与部落
+Refresh saves|Spielstände aktualisieren|Actualiser les sauvegardes|Обновить сохранения|Kayıtları yenile|刷新存档
+Player access lists|Spielerzugriffslisten|Listes d’accès des joueurs|Списки доступа игроков|Oyuncu erişim listeleri|玩家访问列表
+Install server|Server installieren|Installer le serveur|Установить сервер|Sunucuyu kur|安装服务器|Instalar servidor|Instalar servidor
+Update server|Server aktualisieren|Mettre à jour le serveur|Обновить сервер|Sunucuyu güncelle|更新服务器|Actualizar servidor|Atualizar servidor
+Force stop|Anhalten erzwingen|Forcer l’arrêt|Принудительно остановить|Zorla durdur|强制停止|Forzar detención|Forçar parada
+Launch preview|Startvorschau|Aperçu du lancement|Предпросмотр запуска|Başlatma önizlemesi|启动预览|Vista previa de inicio|Prévia da inicialização
+Server executable|Serverprogramm|Exécutable du serveur|Исполняемый файл сервера|Sunucu yürütülebilir dosyası|服务器可执行文件|Ejecutable del servidor|Executável do servidor
+Installation directory|Installationsverzeichnis|Répertoire d’installation|Папка установки|Kurulum dizini|安装目录|Directorio de instalación|Diretório de instalação
+Game port|Spielport|Port du jeu|Игровой порт|Oyun bağlantı noktası|游戏端口|Puerto del juego|Porta do jogo
+Query port|Abfrageport|Port des requêtes|Порт запросов|Sorgu bağlantı noktası|查询端口|Puerto de consultas|Porta de consulta
+Manage catalog files|Katalogdateien verwalten|Gérer les fichiers de catalogue|Управление файлами каталога|Katalog dosyalarını yönet|管理目录文件|Administrar archivos de catálogo|Gerenciar arquivos de catálogo
+Validate and reload catalogs|Kataloge prüfen und neu laden|Valider et recharger les catalogues|Проверить и перезагрузить каталоги|Katalogları doğrula ve yeniden yükle|验证并重新加载目录|Validar y recargar catálogos|Validar e recarregar catálogos
+Clear imported catalogs|Importierte Kataloge löschen|Effacer les catalogues importés|Удалить импортированные каталоги|İçe aktarılan katalogları temizle|清除导入的目录|Borrar catálogos importados|Limpar catálogos importados
+Catalog imported.|Katalog importiert.|Catalogue importé.|Каталог импортирован.|Katalog içe aktarıldı.|目录已导入。|Catálogo importado.|Catálogo importado.
+Search|Suchen|Rechercher|Поиск|Ara|搜索|Buscar|Pesquisar
+Category|Kategorie|Catégorie|Категория|Kategori|类别|Categoría|Categoria
+Public availability|Öffentliche Erreichbarkeit|Disponibilité publique|Публичная доступность|Genel erişilebilirlik|公开可用性|Disponibilidad pública|Disponibilidade pública
+Check public listing|Öffentlichen Eintrag prüfen|Vérifier l’annonce publique|Проверить публичный список|Genel listeyi denetle|检查公开列表|Comprobar listado público|Verificar listagem pública
+Manager updates|Updates für die Verwaltung|Mises à jour du gestionnaire|Обновления панели управления|Yönetici güncellemeleri|管理器更新|Actualizaciones del administrador|Atualizações do gerenciador
+Check for updates|Nach Updates suchen|Rechercher des mises à jour|Проверить обновления|Güncellemeleri denetle|检查更新|Buscar actualizaciones|Verificar atualizações
+Plug-ins|Erweiterungen|Extensions|Плагины|Eklentiler|插件|Complementos|Plugins
+Refresh plug-in status|Status aktualisieren|Actualiser l’état des extensions|Обновить состояние плагинов|Eklenti durumunu yenile|刷新插件状态|Actualizar estado de complementos|Atualizar status dos plugins
+No plug-ins configured.|Keine Erweiterungen konfiguriert.|Aucune extension configurée.|Плагины не настроены.|Yapılandırılmış eklenti yok.|未配置插件。|No hay complementos configurados.|Nenhum plugin configurado.
+Gameplay presets|Spielvorgaben|Préréglages de jeu|Игровые предустановки|Oyun ön ayarları|游戏预设|Preajustes de juego|Predefinições de jogo
+Game overrides|Spielregeln überschreiben|Règles de jeu personnalisées|Переопределения игры|Oyun geçersiz kılmaları|游戏覆盖设置|Reglas de juego personalizadas|Regras de jogo personalizadas
+Import settings from an ASM profile|Einstellungen aus einem ASM-Profil importieren|Importer les paramètres d’un profil ASM|Импорт настроек из профиля ASM|ASM profilinden ayarları içe aktar|从 ASM 配置导入设置|Importar ajustes de un perfil ASM|Importar configurações de um perfil ASM
+Add rule|Regel hinzufügen|Ajouter une règle|Добавить правило|Kural ekle|添加规则|Añadir regla|Adicionar regra
+Edit|Bearbeiten|Modifier|Изменить|Düzenle|编辑|Editar|Editar
+Remove|Entfernen|Supprimer|Удалить|Kaldır|移除|Eliminar|Remover
+Apply rule|Regel übernehmen|Appliquer la règle|Применить правило|Kuralı uygula|应用规则|Aplicar regla|Aplicar regra
+Create backup|Sicherung erstellen|Créer une sauvegarde|Создать резервную копию|Yedek oluştur|创建备份|Crear copia de seguridad|Criar backup
+Restore all|Alles wiederherstellen|Tout restaurer|Восстановить всё|Tümünü geri yükle|恢复全部|Restaurar todo|Restaurar tudo
+Restore world|Welt wiederherstellen|Restaurer le monde|Восстановить мир|Dünyayı geri yükle|恢复世界|Restaurar mundo|Restaurar mundo
+Add schedule|Aufgabe hinzufügen|Ajouter une tâche planifiée|Добавить расписание|Zamanlama ekle|添加计划|Añadir tarea programada|Adicionar agendamento
+List players|Spieler auflisten|Lister les joueurs|Показать игроков|Oyuncuları listele|列出玩家|Listar jugadores|Listar jogadores
+Kick|Hinauswerfen|Expulser|Выгнать|At|踢出|Expulsar|Expulsar
+Ban|Sperren|Bannir|Заблокировать|Yasakla|封禁|Bloquear|Banir
+Send command|Befehl senden|Envoyer la commande|Отправить команду|Komut gönder|发送命令|Enviar comando|Enviar comando
+Actions|Aktionen|Actions|Действия|İşlemler|操作|Acciones|Ações
+Name|Name|Nom|Имя|Ad|名称|Nombre|Nome
+Status|Status|État|Статус|Durum|状态|Estado|Status
+Save access list|Zugriffsliste speichern|Enregistrer la liste d’accès|Сохранить список доступа|Erişim listesini kaydet|保存访问列表|Guardar lista de acceso|Salvar lista de acesso
+Procedural terrain|Prozedurales Gelände|Terrain procédural|Процедурный рельеф|Prosedürel arazi|程序化地形|Terreno procedural|Terreno procedural
+Experience caps|Erfahrungsgrenzen|Plafonds d’expérience|Пределы опыта|Deneyim sınırları|经验上限|Límites de experiencia|Limites de experiência

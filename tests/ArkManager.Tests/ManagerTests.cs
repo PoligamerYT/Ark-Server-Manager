@@ -1,0 +1,475 @@
+using System.IO.Compression;
+using ArkManager.Core;
+using ArkManager.Infrastructure;
+
+namespace ArkManager.Tests;
+
+public sealed class ManagerTests : IDisposable
+{
+    private readonly string directory = Path.Combine(Path.GetTempPath(), "ark-manager-tests-" + Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public void ProfileDefaultsMatchObservedLegacyPorts()
+    {
+        var profile = new ServerProfile();
+        Assert.Equal("TheIsland", profile.Map);
+        Assert.Equal(7777, profile.GamePort);
+        Assert.Equal(27015, profile.QueryPort);
+        Assert.Equal(32330, profile.RconPort);
+        Assert.Equal(70, profile.MaxPlayers);
+        profile.Validate();
+    }
+
+    [Fact]
+    public void ValidationRejectsLaunchOverridesAndOverlappingUdpPorts()
+    {
+        Assert.Throws<ManagerException>(() => new ServerProfile { LaunchOptions = "-ClusterDirOverride=outside" }.Validate());
+        Assert.Throws<ManagerException>(() => new ServerProfile { Map = "TheIsland?Port=1" }.Validate());
+        Assert.Throws<ManagerException>(() => new ServerProfile { QueryPort = 7778 }.Validate());
+    }
+
+    [Fact]
+    public void ProfileAndConfigSurviveAServiceRestart()
+    {
+        var (manager, storage) = Create();
+        var profile = manager.Save(new());
+        Assert.Equal(storage.DefaultDirectory(profile.Id), profile.Directory);
+        const string text = "; keep\r\n[ServerSettings]\r\nCustomSetting=keep\r\n";
+        var original = manager.ReadConfig(profile.Id, "GameUserSettings");
+        manager.SaveConfig(profile.Id, "GameUserSettings", original with { Text = text });
+        Assert.Throws<ManagerException>(() => manager.SaveConfig(profile.Id, "GameUserSettings", original));
+
+        var (reloaded, _) = Create();
+        Assert.Equal(profile, reloaded.Profile(profile.Id));
+        Assert.Equal(text, reloaded.ReadConfig(profile.Id, "GameUserSettings").Text);
+        Assert.Throws<ManagerException>(() => reloaded.Save(new ServerProfile { Directory = Path.GetTempPath() }));
+        Assert.Throws<ManagerException>(() => reloaded.Save(new ServerProfile { Directory = Path.Combine(profile.Directory, "nested") }));
+    }
+
+    [Fact]
+    public void IniEditsRespectExistingFormattingAndRepeatedEntries()
+    {
+        const string original = "; comment\r\n[Other]\r\nRate=10\r\n\r\n[ServerSettings]\r\nUnknown=value\r\nRate=1\r\n  Rate = 2\r\n+Override=first\r\n+Override=second\r\n";
+        var edited = IniDocument.Set(original, "serversettings", "rate", "3");
+        Assert.Equal(original.Replace("  Rate = 2", "  Rate = 3"), edited);
+        Assert.Equal("3", IniDocument.Get(edited, "ServerSettings", "Rate"));
+        Assert.DoesNotContain("Rate=", IniDocument.Set(edited, "ServerSettings", "Rate", null).Split("[ServerSettings]")[1]);
+        Assert.Throws<ManagerException>(() => IniDocument.Set(original, "ServerSettings", "Rate", "1\n[foo]"));
+    }
+
+    [Fact]
+    public void ScalarEditKeepsMixedLineEndingsAndTrailingWhitespace()
+    {
+        const string source = "[ServerSettings]\r\nLevel=1  \rOther=custom\n[Other]\r\nLevel=2";
+        Assert.Equal(source.Replace("Level=1", "Level=10"), IniDocument.Set(source, "ServerSettings", "Level", "10"));
+    }
+
+    [Fact]
+    public void OverrideListPreservesOtherSectionsAndUnrealArrayOperators()
+    {
+        const string section = "/Script/ShooterGame.ShooterGameMode";
+        const string source = "[Other]\nOverride=keep\n[/Script/ShooterGame.ShooterGameMode]\n;comment\n+Override=keep-plus\nOverride=old\nOverride=older\nUnrelated=keep\n";
+        var updated = IniDocument.SetValues(source, section, "Override", ["(New=1)", "(New=2)"]);
+        Assert.Equal(["(New=1)", "(New=2)"], IniDocument.GetValues(updated, section, "Override"));
+        Assert.Contains("Override=keep\n", updated);
+        Assert.Contains(";comment\n+Override=keep-plus\n", updated);
+        Assert.Contains("Unrelated=keep\n", updated);
+        Assert.DoesNotContain("Override=old", updated);
+    }
+
+    [Fact]
+    public void ArkTupleRoundTripsNestedRulesAndIndexedFields()
+    {
+        const string rule = "(ExperiencePointsForLevel[0]=5,Items=((Object=\"A,B\",Quantity=2)),Custom=True)";
+        var fields = ArkTuple.Parse(rule);
+        Assert.Equal(3, fields.Count);
+        Assert.Equal("((Object=\"A,B\",Quantity=2))", fields[1].Value);
+        Assert.Equal(rule, ArkTuple.Format(fields));
+        Assert.Throws<ManagerException>(() => ArkTuple.Format([new("Custom", "A=0,B=1")]));
+    }
+
+    [Fact]
+    public void LegacyImportUsesHostInstallationDirectoryAndPreservesFiles()
+    {
+        var (manager, storage) = Create();
+        var id = Guid.NewGuid();
+        var root = storage.DefaultDirectory(id);
+        Directory.CreateDirectory(root);
+        var file = Path.Combine(root, "untouched");
+        File.WriteAllText(file, "preserve");
+        var profile = manager.Import(id, """{"ProfileName":"Legacy","ServerMap":"Ragnarok","ServerPort":7780,"InstallDirectory":"X:\\ARK","Unknown":15}""", root);
+        Assert.Equal("Legacy", profile.Name);
+        Assert.Equal("Ragnarok", profile.Map);
+        Assert.Equal(7780, profile.GamePort);
+        Assert.Equal(root, profile.Directory);
+        Assert.Equal("preserve", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void LegacyCustomMapImportKeepsWorkshopAndConversionIds()
+    {
+        var (manager, storage) = Create();
+        var id = Guid.NewGuid();
+        var profile = manager.Import(id,
+            """{"ProfileName":"Modded","ServerMap":"/Game/Mods/12345/MyMap","TotalConversionModId":"54321","ProcessAffinity":"3"}""",
+            storage.DefaultDirectory(id));
+        Assert.Equal("MyMap", profile.Map);
+        Assert.Equal("12345", profile.MapWorkshopId);
+        Assert.Equal("54321", profile.TotalConversionId);
+        Assert.Equal("3", profile.CpuAffinityMask);
+        Assert.Equal(["12345", "54321"], manager.Inspect(id).Mods.Select(mod => mod.Id));
+        Assert.Contains("-TotalConversionMod=54321", manager.Preview(id).Arguments);
+    }
+
+    [Fact]
+    public void GameDataSearchUsesConfiguredLegacyCatalogs()
+    {
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "Test.gamedata"),
+            """{"Items":[{"ClassName":"Test_C","Description":"Test object"}],"OfficialMods":[{"ModId":12345,"ModName":"Test mod"}]}""");
+        var library = new GameDataLibrary(new ManagerOptions { GameDataPath = directory });
+        Assert.Equal("Test_C", Assert.Single(library.Search("Items", "object")).Identifier);
+        Assert.Equal("12345", Assert.Single(library.Search("OfficialMods", "mod")).Identifier);
+        Assert.Empty(library.Search("Creatures", "Test"));
+    }
+
+    [Fact]
+    public async Task BackupRestorePreservesPreviousWorldAndRejectsEscapingEntries()
+    {
+        var (manager, storage) = Create();
+        var profile = manager.Save(new());
+        var saved = Path.Combine(profile.Directory, "ShooterGame", "Saved");
+        Directory.CreateDirectory(saved);
+        var world = Path.Combine(saved, "TheIsland.ark");
+        await File.WriteAllTextAsync(world, "backup version");
+        await manager.RunAsync(profile.Id, Operation.Backup, null, CancellationToken.None);
+        var backup = Assert.Single(manager.Backups(profile.Id));
+        await File.WriteAllTextAsync(world, "current version");
+        await manager.RunAsync(profile.Id, Operation.Restore, backup.Name, CancellationToken.None);
+        Assert.Equal("backup version", await File.ReadAllTextAsync(world));
+        var previous = Assert.Single(Directory.GetDirectories(Path.GetDirectoryName(saved)!, "Saved.previous-*"));
+        Assert.Equal("current version", await File.ReadAllTextAsync(Path.Combine(previous, "TheIsland.ark")));
+
+        using (var unsafeZip = ZipFile.Open(Path.Combine(storage.Backups(profile.Id), "unsafe.zip"), ZipArchiveMode.Create))
+            unsafeZip.CreateEntry("../outside.txt");
+        await Assert.ThrowsAsync<ManagerException>(() =>
+            manager.RunAsync(profile.Id, Operation.Restore, "unsafe.zip", CancellationToken.None));
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(saved)!, "outside.txt")));
+        Assert.Equal("backup version", File.ReadAllText(world));
+    }
+
+    [Fact]
+    public async Task WorldRestoreWorksWithLegacyArchivesAndNativeSnapshots()
+    {
+        var (manager, storage) = Create();
+        var profile = manager.Save(new ServerProfile { SaveDirectoryName = "Alt" });
+        var saves = Path.Combine(profile.Directory, "ShooterGame", "Saved", "Alt");
+        Directory.CreateDirectory(saves);
+        var world = Path.Combine(saves, "TheIsland.ark");
+        var player = Path.Combine(saves, "player.arkprofile");
+        File.WriteAllText(world, "active");
+        File.WriteAllText(player, "preserve");
+        File.WriteAllText(Path.Combine(saves, "TheIsland_01.ark"), "snapshot");
+        var backupRoot = storage.Backups(profile.Id);
+        Directory.CreateDirectory(backupRoot);
+        const string backupName = "TheIsland_20261001_010000.zip";
+        using (var archive = ZipFile.Open(Path.Combine(backupRoot, backupName), ZipArchiveMode.Create))
+        {
+            using var entry = new StreamWriter(archive.CreateEntry("TheIsland.ark").Open());
+            entry.Write("legacy");
+        }
+        await manager.RunAsync(profile.Id, Operation.RestoreWorldArchive, backupName, CancellationToken.None);
+        Assert.Equal("legacy", File.ReadAllText(world));
+        Assert.Equal("preserve", File.ReadAllText(player));
+        Assert.Contains(manager.WorldSnapshots(profile.Id), snapshot => snapshot.Name.StartsWith("TheIsland_before-restore-"));
+
+        await manager.RunAsync(profile.Id, Operation.RestoreWorldSnapshot, "TheIsland_01.ark", CancellationToken.None);
+        Assert.Equal("snapshot", File.ReadAllText(world));
+        Assert.Equal("preserve", File.ReadAllText(player));
+        var config = Path.Combine(Path.GetDirectoryName(saves)!, "Config");
+        Directory.CreateDirectory(config);
+        File.WriteAllText(Path.Combine(config, "Game.ini"), "preserve settings");
+        await manager.RunAsync(profile.Id, Operation.Restore, backupName, CancellationToken.None);
+        Assert.Equal("legacy", File.ReadAllText(world));
+        Assert.Equal("preserve settings", File.ReadAllText(Path.Combine(config, "Game.ini")));
+        Assert.False(File.Exists(player));
+    }
+
+    [Fact]
+    public async Task SavedAccountIndexReadsTypedFieldsAndUtf16Names()
+    {
+        var (manager, _) = Create();
+        var profile = manager.Save(new ServerProfile { SaveDirectoryName = "Alt" });
+        var saves = Path.Combine(profile.Directory, "ShooterGame", "Saved", "Alt");
+        Directory.CreateDirectory(saves);
+        using (var writer = new BinaryWriter(File.Create(Path.Combine(saves, "76561198000000000.arkprofile"))))
+        {
+            WriteField(writer, "PlayerName", "StrProperty", part =>
+            {
+                const string name = "Muñoz";
+                part.Write(-name.Length - 1);
+                part.Write(System.Text.Encoding.Unicode.GetBytes(name + "\0"));
+            });
+            WriteField(writer, "PlayerDataID", "UInt64Property", part => part.Write(1234UL));
+            WriteField(writer, "TribeID", "IntProperty", part => part.Write(73));
+        }
+        using (var writer = new BinaryWriter(File.Create(Path.Combine(saves, "73.arktribe"))))
+        {
+            WriteField(writer, "TribeId", "IntProperty", part => part.Write(73));
+            WriteField(writer, "OwnerPlayerDataID", "UInt32Property", part => part.Write(1234U));
+        }
+        var indexed = await manager.ReadSavedAccountsAsync(profile.Id, CancellationToken.None);
+        var player = Assert.Single(indexed.Players);
+        Assert.Equal("Muñoz", player.PlayerName);
+        Assert.Equal(1234UL, player.CharacterId);
+        Assert.Equal(73, player.TribeId);
+        Assert.Equal(1234U, Assert.Single(indexed.Tribes).OwnerId);
+
+        static void WriteField(BinaryWriter writer, string name, string type, Action<BinaryWriter> write)
+        {
+            using var payload = new MemoryStream();
+            using (var nested = new BinaryWriter(payload, System.Text.Encoding.UTF8, leaveOpen: true))
+                write(nested);
+            writer.Write(name.Length + 1);
+            writer.Write(System.Text.Encoding.ASCII.GetBytes(name + "\0"));
+            writer.Write(type.Length + 1);
+            writer.Write(System.Text.Encoding.ASCII.GetBytes(type + "\0"));
+            writer.Write((int)payload.Length);
+            writer.Write(0);
+            writer.Write(payload.ToArray());
+        }
+    }
+
+    [Fact]
+    public void MetricsPersistAcrossInstancesAndSuppressDuplicateIntervals()
+    {
+        var (_, storage) = Create();
+        var id = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var history = new MetricsHistory(storage);
+        history.Add(id, new(now.AddHours(-25), 0, 0));
+        history.Add(id, new(now.AddMinutes(-1), 4, 300));
+        history.Add(id, new(now.AddSeconds(-59), 5, 310));
+        history.Add(id, new(now, 6, 320));
+        Assert.Equal([4d, 6d], new MetricsHistory(storage).Read(id).Select(sample => sample.CpuPercent));
+    }
+
+    [Fact]
+    public void ExistingUnicodeIniKeepsItsByteOrderMark()
+    {
+        var (manager, _) = Create();
+        var profile = manager.Save(new());
+        var config = new ArkPlatform().ConfigDirectory(Path.Combine(profile.Directory, "ShooterGame", "Saved"));
+        Directory.CreateDirectory(config);
+        var path = Path.Combine(config, "Game.ini");
+        File.WriteAllText(path, "; Unicode ☀", System.Text.Encoding.Unicode);
+        var friendly = manager.ReadConfig(profile.Id, "Game");
+        manager.SaveConfig(profile.Id, "Game", friendly with { Text = friendly.Text + "\n" });
+        var bytes = File.ReadAllBytes(path);
+        Assert.Equal(new byte[] { 0xff, 0xfe }, bytes[..2]);
+        Assert.Equal("; Unicode ☀\n", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void RestoreJournalRollsBackInterruptedDirectorySwap()
+    {
+        var (manager, _) = Create();
+        var profile = manager.Save(new());
+        var root = Path.Combine(profile.Directory, "ShooterGame");
+        var saved = Path.Combine(root, "Saved");
+        var staged = "Saved.restore-" + Guid.NewGuid().ToString("N");
+        var previous = "Saved.previous-" + Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Path.Combine(root, staged));
+        Directory.CreateDirectory(Path.Combine(root, previous));
+        File.WriteAllText(Path.Combine(root, previous, "TheIsland.ark"), "safe world");
+        Storage.Save(saved + ".restore.json", new { Stage = staged, Previous = previous });
+
+        BackupStore.Recover(saved);
+
+        Assert.Equal("safe world", File.ReadAllText(Path.Combine(saved, "TheIsland.ark")));
+        Assert.False(Directory.Exists(Path.Combine(root, staged)));
+        Assert.False(File.Exists(saved + ".restore.json"));
+    }
+
+    [Fact]
+    public void ScheduleClaimsPersistAndSkipMissedIntervals()
+    {
+        var (manager, storage) = Create();
+        var profile = manager.Save(new());
+        var now = DateTimeOffset.UtcNow;
+        var schedules = new ScheduleStore(storage, manager);
+        var task = schedules.Create(profile.Id, Operation.Backup, 10, now.AddMinutes(1), null);
+        Assert.Empty(schedules.ClaimDue(now));
+        Assert.Equal(task, Assert.Single(schedules.ClaimDue(now.AddMinutes(26))));
+        Assert.Empty(schedules.ClaimDue(now.AddMinutes(27)));
+        schedules.Complete(task.Id, "Completed");
+        var persisted = Assert.Single(new ScheduleStore(storage, manager).List(profile.Id));
+        Assert.Equal(task.NextRun.AddMinutes(30), persisted.NextRun);
+        Assert.Equal("Completed", persisted.Result);
+        Assert.Equal("Completed", Assert.Single(persisted.History!).Result);
+    }
+
+    [Fact]
+    public void WeeklyScheduleSkipsTheInvalidSpringForwardTime()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var before = new DateTimeOffset(2026, 3, 8, 0, 0, 0, TimeSpan.Zero);
+        var next = ScheduleStore.NextWeekly(before, [DayOfWeek.Sunday], new TimeOnly(2, 30), zone);
+        Assert.Equal(new DateTimeOffset(2026, 3, 15, 6, 30, 0, TimeSpan.Zero), next);
+    }
+
+    [Fact]
+    public async Task NativeHostLaunchesFindsAndStopsDedicatedProcessFixture()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+
+        var (manager, _) = Create();
+        var profile = manager.Save(new ServerProfile { RconPort = port, Priority = ServerPriority.BelowNormal });
+        var executable = new ArkPlatform().ServerExecutable(profile.Directory);
+        var binaryDirectory = Path.GetDirectoryName(executable)!;
+        Directory.CreateDirectory(binaryDirectory);
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "DedicatedFixture")))
+        {
+            var target = Path.Combine(binaryDirectory, Path.GetFileName(file));
+            File.Copy(file, target);
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(target, File.GetUnixFileMode(file));
+        }
+        manager.SaveConfig(profile.Id, "GameUserSettings", manager.ReadConfig(profile.Id, "GameUserSettings") with
+        {
+            Text = $"[ServerSettings]\nRCONEnabled=True\nRCONPort={port}\nServerAdminPassword=fixture-password\n"
+        });
+
+        await manager.RunAsync(profile.Id, Operation.Start, null, token);
+        try
+        {
+            var status = manager.Status(profile.Id);
+            Assert.NotNull(status.Pid);
+            using var process = System.Diagnostics.Process.GetProcessById(status.Pid.Value);
+            Assert.Equal(System.Diagnostics.ProcessPriorityClass.BelowNormal, process.PriorityClass);
+            while (!(await manager.ReadLogAsync(profile.Id, token)).Contains("test fixture"))
+                await Task.Delay(100, token);
+            Assert.Equal("No Players Connected", await manager.ConsoleAsync(profile.Id, "ListPlayers", token));
+            await Assert.ThrowsAsync<ManagerException>(() => manager.RunAsync(profile.Id, Operation.Backup, null, token));
+            await manager.RunAsync(profile.Id, Operation.Stop, null, token);
+            Assert.Null(manager.Status(profile.Id).Pid);
+            var saved = Path.Combine(profile.Directory, "ShooterGame", "Saved");
+            Assert.True(File.Exists(Path.Combine(saved, "TheIsland.ark")));
+        }
+        finally
+        {
+            if (manager.Status(profile.Id).Pid is not null)
+                await manager.RunAsync(profile.Id, Operation.ForceStop, null, CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public void PlatformBuildsAnArgumentListWithNativePaths()
+    {
+        var platform = new ArkPlatform();
+        var (manager, _) = Create();
+        var profile = manager.Save(new ServerProfile { LaunchOptions = "-NoBattlEye", ClusterId = "test" });
+        var executable = platform.ServerExecutable(profile.Directory);
+        var command = platform.GameCommand(executable, profile, directory);
+        Assert.EndsWith(OperatingSystem.IsWindows() ? "ShooterGameServer.exe" : "/Linux/ShooterGameServer", executable);
+        Assert.False(command.UseShellExecute);
+        Assert.Contains("TheIsland?listen?Port=7777?QueryPort=27015?MaxPlayers=70", command.ArgumentList);
+        Assert.Contains("-ClusterDirOverride=" + directory, command.ArgumentList);
+        Assert.Contains("-NoBattlEye", command.ArgumentList);
+    }
+
+    [Fact]
+    public void SteamMetadataResolvesPublicAndSelectedBranchBuilds()
+    {
+        const string response = """
+            "376030"
+            {
+                "branches"
+                {
+                    "public"
+                    {
+                        "buildid" "21241282"
+                    }
+                    "preaquatica"
+                    {
+                        "buildid" "13834083"
+                    }
+                }
+            }
+            """;
+        Assert.Equal("21241282", SteamInstaller.ParseBranchBuild(response, ""));
+        Assert.Equal("13834083", SteamInstaller.ParseBranchBuild(response, "preaquatica"));
+        Assert.Null(SteamInstaller.ParseBranchBuild(response, "missing"));
+    }
+
+    [Fact]
+    public void WorkshopIdParsingMaintainsLoadOrder()
+    {
+        Assert.Equal(["14567", "22"], WorkshopInstaller.Parse("14567, 22"));
+        Assert.Throws<ManagerException>(() => WorkshopInstaller.Parse("22,22"));
+        Assert.Throws<ManagerException>(() => WorkshopInstaller.Parse("123; anything"));
+    }
+
+    [Fact]
+    public void ExecutableOverridesRequireHostApprovalAndStayInTheProfileRoot()
+    {
+        const string executable = "alternate/ArkServer.exe";
+        var (manager, _) = Create([executable]);
+        var profile = manager.Save(new ServerProfile { ExecutableOverride = executable });
+        Assert.True(Storage.SamePath(Path.GetFullPath(Path.Combine(profile.Directory, executable)), manager.Preview(profile.Id).Executable));
+        Assert.Throws<ManagerException>(() => manager.Save(profile with { ExecutableOverride = "../ArkServer.exe" }));
+        Assert.Throws<ManagerException>(() => manager.Save(profile with { ExecutableOverride = "another/ArkServer.exe" }));
+        Assert.Equal(executable, manager.Profile(profile.Id).ExecutableOverride);
+    }
+
+    [Fact]
+    public void ImportedCatalogsPersistAndRemovingOneRevealsOriginalDefaults()
+    {
+        var basePath = Path.Combine(directory, "base");
+        Directory.CreateDirectory(basePath);
+        File.WriteAllText(Path.Combine(basePath, "original.gamedata"),
+            """{"Items":[{"ClassName":"Stone_C","Name":"Base stone"}],"PlayerLevels":[{"XPRequired":15}]}""");
+        var options = new ManagerOptions { DataPath = directory, GameDataPath = basePath };
+        var library = new GameDataLibrary(options);
+        library.Import("override.gamedata",
+            """{"Items":[{"ClassName":"Stone_C","Name":"Custom stone"}],"PlayerLevels":[{"XPRequired":24}]}""");
+        var fresh = new GameDataLibrary(options);
+        Assert.Equal("Custom stone", Assert.Single(fresh.Search("Items", "Stone_C")).Name);
+        Assert.Equal(25, fresh.ExperienceCap(creature: false));
+        Assert.Throws<ManagerException>(() => fresh.Import("../unsafe.gamedata", "{}"));
+        Assert.Throws<ManagerException>(() => fresh.Import("invalid.gamedata", """{"Items":42}"""));
+        Assert.Throws<ManagerException>(() => fresh.Import("override.gamedata", """{"Items":[]}"""));
+        fresh.Remove("override.gamedata");
+        Assert.Equal("Base stone", Assert.Single(fresh.Search("Items", "Stone_C")).Name);
+        Assert.Equal(16, fresh.ExperienceCap(creature: false));
+    }
+
+    private (ServerManager Manager, Storage Storage) Create(string[]? executables = null)
+    {
+        var options = new ManagerOptions { DataPath = directory, AllowedServerExecutables = executables ?? [] };
+        var storage = new Storage(options);
+        var platform = new ArkPlatform();
+        var tools = new SteamTools(options, platform, storage);
+        return (new(storage, platform, new SteamInstaller(platform, tools), new BackupStore(storage),
+            new RconClient(), new WorkshopInstaller(tools)), storage);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(directory))
+            Directory.Delete(directory, recursive: true);
+    }
+}
+
+
+
+
+
+
+
+

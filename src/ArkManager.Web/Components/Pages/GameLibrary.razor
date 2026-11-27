@@ -1,0 +1,145 @@
+@inject PortalText UiText
+@inject GameDataLibrary Library
+
+
+<section class="panel">
+    <div class="panel-heading"><div><h2>Game data</h2><p>Look up ASE identifiers for server settings and overrides.</p></div></div>
+    <details>
+        <summary>@UiText["Manage catalog files"]</summary>
+        <div class="form-stack">
+            <label>Import .gamedata file <InputFile accept=".gamedata" OnChange="Import" disabled="@Busy" /></label>
+            <div class="actions">
+                <button @onclick="Reload" disabled="@Busy">@UiText["Validate and reload catalogs"]</button>
+                @if (Files.Any(file => file.Imported))
+                {
+                    <button @onclick="() => Confirm = string.Empty" disabled="@Busy">@UiText["Clear imported catalogs"]</button>
+                }
+            </div>
+            @if (Confirm is not null)
+            {
+                <div class="notice" role="status">
+                    <p>@(Confirm == "" ? "Remove all imported catalogs?" : $"Remove {Confirm}?")</p>
+                    <button class="danger" @onclick="Remove" disabled="@Busy">Confirm removal</button>
+                    <button @onclick="() => Confirm = null">Cancel</button>
+                </div>
+            }
+            @if (Message is not null) { <p class="notice @(Failed ? "error" : "")" role="status">@Message</p> }
+            @foreach (var file in Files)
+            {
+                <div class="actions" @key="(file.Name, file.Imported)">
+                    <span>@file.Name @file.Version</span>
+                    @if (file.Imported)
+                    {
+                        <button @onclick="() => Confirm = file.Name" disabled="@Busy">Remove @file.Name</button>
+                    }
+                    else { <small>Host catalog</small> }
+                </div>
+            }
+        </div>
+    </details>
+    @if (Library.HasSources)
+    {
+        <div class="settings-grid profile-grid">
+            <label>Category
+                <select @bind="Category">
+                    <option value="">All categories</option>
+                    @foreach (var category in GameDataLibrary.Categories)
+                    {
+                        <option value="@category">@category</option>
+                    }
+                </select>
+            </label>
+            <label>@UiText["Search"]<input type="search" @bind="Query" @bind:event="oninput" placeholder="Name or identifier" /></label>
+        </div>
+        var (matches, error) = Search();
+        @if (error is not null)
+        {
+            <p class="notice error" role="alert">@error</p>
+        }
+        else if (matches.Count == 0)
+        {
+            <p class="empty">No matching game data.</p>
+        }
+        else
+        {
+            <div class="table-wrap"><table>
+                <thead><tr><th>@UiText["Name"]</th><th>Identifier</th><th>Source</th></tr></thead>
+                <tbody>
+                    @foreach (var entry in matches)
+                    {
+                        <tr><td>@entry.Name</td><td class="mono">@entry.Identifier</td><td>@entry.Source</td></tr>
+                    }
+                </tbody>
+            </table></div>
+            @if (matches.Count == 100)
+            {
+                <p class="muted">Showing 100 results. Refine the search to see other entries.</p>
+            }
+        }
+    }
+</section>
+
+@code {
+    private IReadOnlyList<GameDataFile> Files = [];
+    private string? Message;
+    private string? Confirm;
+    private bool Failed;
+    private bool Busy;
+
+    protected override void OnInitialized()
+    {
+        try { Files = Library.Files(); }
+        catch (Exception exception) { Failure(exception); }
+    }
+
+    private void Reload() => Change(Library.Reload, "Catalogs validated and reloaded.");
+
+    private async Task Import(InputFileChangeEventArgs args)
+    {
+        Busy = true;
+        try
+        {
+            using var reader = new StreamReader(args.File.OpenReadStream(GameDataLibrary.MaximumFileBytes));
+            var text = await reader.ReadToEndAsync();
+            Change(() => Library.Import(args.File.Name, text), "Catalog imported.");
+        }
+        catch (Exception exception) { Failure(exception); }
+        finally { Busy = false; }
+    }
+
+    private void Remove()
+    {
+        if (Confirm is null)
+            return;
+        var name = Confirm.Length == 0 ? null : Confirm;
+        Change(() => Library.Remove(name), "Imported catalogs removed.");
+    }
+
+    private void Change(Action action, string message)
+    {
+        try
+        {
+            action();
+            Files = Library.Files();
+            Confirm = null;
+            Failed = false;
+            Message = message;
+        }
+        catch (Exception exception) { Failure(exception); }
+    }
+
+    private void Failure(Exception exception)
+    {
+        Failed = true;
+        Message = exception is System.Text.Json.JsonException ? "The catalog does not contain valid JSON." : ServerManager.Error(exception);
+    }
+
+    private string Category = "";
+    private string Query = "";
+
+    private (IReadOnlyList<GameDataEntry>, string?) Search()
+    {
+        try { return (Library.Search(Category, Query), null); }
+        catch (Exception exception) { return ([], ServerManager.Error(exception)); }
+    }
+}

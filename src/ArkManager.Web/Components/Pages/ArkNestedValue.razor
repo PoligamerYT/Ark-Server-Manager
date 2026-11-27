@@ -1,0 +1,120 @@
+<div class="form-stack">
+    <label>@Label<input class="mono" @bind:get="Value" @bind:set="SetValue" /></label>
+    <CatalogLookup Category="@(ItemCategory ?? CatalogLookup.CategoryFor(FieldName))" Selected="ChooseCatalog" />
+    @if (CanExpand && Depth < 6)
+    {
+        <button @onclick="Open">Edit nested values</button>
+    }
+    @if (Children is not null)
+    {
+        <fieldset>
+            <legend>@Label</legend>
+            @for (var index = 0; index < Children.Count; index++)
+            {
+                var child = Children[index];
+                <div @key="child" class="form-stack">
+                    @if (IsTuple)
+                    {
+                        <label>Field name<input @bind="child.Name" /></label>
+                    }
+                    <ArkNestedValue Label="@(IsTuple ? child.Name : $"Entry {index + 1}")"
+                                    FieldName="@child.Name" ItemCategory="@(IsTuple ? null : ListCategory)"
+                                    Depth="@(Depth + 1)" @bind-Value="child.Value" />
+                    <button @onclick="() => Children.Remove(child)">Remove @(IsTuple ? "field" : "entry")</button>
+                </div>
+            }
+            <div class="actions">
+                <button @onclick="Add">Add @(IsTuple ? "field" : "entry")</button>
+                <button @onclick="Apply">Apply nested values</button>
+                <button @onclick="Close">Cancel nested edit</button>
+            </div>
+        </fieldset>
+    }
+    @if (Error is not null) { <p class="notice error" role="alert">@Error</p> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public int Depth { get; set; }
+    [Parameter] public string FieldName { get; set; } = "";
+    [Parameter] public string? ItemCategory { get; set; }
+
+    private List<Draft>? Children;
+    private bool IsTuple;
+    private string? Error;
+    private bool CanExpand => Children is null && Value.TrimStart().StartsWith('(');
+
+    private string? ListCategory => FieldName.Trim().ToUpperInvariant() switch
+    {
+        "ITEMCLASSSTRINGS" => "Items",
+        "NPCSTOSPAWNSTRINGS" => "Creatures",
+        _ => null
+    };
+
+    private Task ChooseCatalog(string identifier) => SetValue(CatalogLookup.Quote(identifier));
+
+    private void Open()
+    {
+        try
+        {
+            try
+            {
+                var fields = ArkTuple.Parse(Value);
+                IsTuple = fields.Count > 0;
+                if (IsTuple)
+                {
+                    Children = fields.Select(field => new Draft(field.Name, field.Value)).ToList();
+                    return;
+                }
+            }
+            catch (ManagerException) { }
+            IsTuple = false;
+            Children = ArkTuple.ParseList(Value).Select(value => new Draft("", value)).ToList();
+        }
+        catch (ManagerException exception) { Error = exception.Message; }
+    }
+
+    private Task SetValue(string value) => ValueChanged.InvokeAsync(value);
+
+    private void Add() => Children?.Add(IsTuple ? new("", "\"\"") : new("", NewListValue()));
+
+    private string NewListValue() => FieldName.Trim().ToUpperInvariant() switch
+    {
+        "BASECRAFTINGRESOURCEREQUIREMENTS" => "(ResourceItemTypeString=\"\",BaseResourceRequirement=1,bCraftingRequireExactResourceType=False)",
+        "NPCSPAWNENTRIES" => "(AnEntryName=\"\",EntryWeight=1,NPCsToSpawnStrings=())",
+        "NPCSPAWNLIMITS" => "(NPCClassString=\"\",MaxPercentageOfDesiredNumToAllow=1)",
+        "ITEMSETS" => "(SetName=\"\",MinNumItems=1,MaxNumItems=1,NumItemsPower=1,SetWeight=1,bItemsRandomWithoutReplacement=False,ItemEntries=())",
+        "ITEMENTRIES" => "(ItemEntryName=\"\",EntryWeight=1,MinQuantity=1,MaxQuantity=1,MinQuality=1,MaxQuality=1,bForceBlueprint=False,ItemClassStrings=(),ItemsWeights=())",
+        "ITEMSWEIGHTS" => "1",
+        "ITEMCLASSSTRINGS" or "NPCSTOSPAWNSTRINGS" => "\"\"",
+        _ => "()"
+    };
+
+    private async Task Apply()
+    {
+        if (Children is null)
+            return;
+        try
+        {
+            var next = IsTuple ? ArkTuple.Format(Children.Select(child => new ArkTupleField(child.Name.Trim(), child.Value)))
+                : ArkTuple.FormatList(Children.Select(child => child.Value));
+            await ValueChanged.InvokeAsync(next);
+            Close();
+        }
+        catch (ManagerException exception) { Error = exception.Message; }
+    }
+
+    private void Close()
+    {
+        Children = null;
+        Error = null;
+    }
+
+    private sealed class Draft(string name, string value)
+    {
+        public string Name { get; set; } = name;
+        public string Value { get; set; } = value;
+    }
+}

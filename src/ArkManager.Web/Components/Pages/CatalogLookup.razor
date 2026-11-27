@@ -1,0 +1,98 @@
+@inject GameDataLibrary Library
+
+
+@if (Category is { } category && Library.HasSources)
+{
+    @if (Open)
+    {
+        <label>Find @Label(category)
+            <input type="search" value="@Query" @oninput="args => Search(category, args.Value?.ToString())" />
+        </label>
+        @if (Results.Count > 0)
+        {
+            <label>Catalog results
+                <select @onchange="args => Choose(args.Value?.ToString())">
+                    <option value="">Select a result</option>
+                    @foreach (var entry in Results)
+                    {
+                        <option value="@entry.Identifier">@entry.Name (@entry.Identifier)</option>
+                    }
+                </select>
+            </label>
+        }
+        else if (Query.Length >= 2 && Error is null) { <small>No matching catalog entries.</small> }
+        @if (Error is not null) { <p class="notice error" role="alert">@Error</p> }
+        <button @onclick="Close">Close catalog</button>
+    }
+    else
+    {
+        <button @onclick="() => Open = true">Find in catalog</button>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public string? Category { get; set; }
+    [Parameter] public EventCallback<string> Selected { get; set; }
+
+    private bool Open;
+    private string Query = "";
+    private string? Error;
+    private IReadOnlyList<GameDataEntry> Results = [];
+    private string? lastCategory;
+
+    protected override void OnParametersSet()
+    {
+        if (lastCategory != Category)
+        {
+            Close();
+            lastCategory = Category;
+        }
+    }
+
+    private static string Label(string category) => category switch
+    {
+        "SupplyCrates" => "supply crates",
+        "MapSpawners" => "spawn containers",
+        _ => category.ToLowerInvariant()
+    };
+
+    private void Search(string category, string? value)
+    {
+        Query = value?.Trim() ?? "";
+        Error = null;
+        try { Results = Query.Length >= 2 ? Library.Search(category, Query) : []; }
+        catch (Exception exception)
+        {
+            Results = [];
+            Error = ServerManager.Error(exception);
+        }
+    }
+
+    private async Task Choose(string? identifier)
+    {
+        if (identifier is null || !Results.Any(entry => entry.Identifier == identifier))
+            return;
+        await Selected.InvokeAsync(identifier);
+        Close();
+    }
+
+    private void Close()
+    {
+        Open = false;
+        Query = "";
+        Results = [];
+        Error = null;
+    }
+
+    public static string? CategoryFor(string name) => name.Trim().ToUpperInvariant() switch
+    {
+        "ENGRAMCLASSNAME" => "Engrams",
+        "ITEMCLASSSTRING" or "RESOURCEITEMTYPESTRING" => "Items",
+        "FROMCLASSNAME" or "TOCLASSNAME" or "NPCCLASSSTRING" => "Creatures",
+        "SUPPLYCRATECLASSSTRING" => "SupplyCrates",
+        "NPCSPAWNENTRIESCONTAINERCLASSSTRING" => "MapSpawners",
+        _ => null
+    };
+
+    public static string Quote(string identifier) => "\"" + identifier.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+}

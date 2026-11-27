@@ -1,0 +1,24 @@
+# Validation
+
+Live game checks use a short runtime budget and an independent process cleanup deadline. Installation, backup and Workshop checks can run with the game stopped.
+
+| Scope | Windows | Linux |
+| --- | --- | --- |
+| Build | Windows 11 x64 and the .NET 10 SDK. | Ubuntu WSL2 x86-64 and the .NET 10 SDK. |
+| Automated C# | 29 tests passed, including INI, legacy backups, rule parsing, Workshop map import, catalogs, scheduling, Steam queries, RCON and real OS process control with a dedicated fixture. | 29 tests passed with the Linux process fixture. |
+| Browser and API | Edge desktop and 390 px viewport. Sign-in, API authentication, CSRF rejection, Blazor interaction, raw and scalar INI edits, unknown-setting preservation, mod order, backups, scheduler setup, theme and sign-out passed. Extended browser coverage exercises scalar ASM profile migration, presets, catalog search, nested rules, recovered ranges and conditions, player access lists, saved players and tribes, metrics, structured ASM import, language switching, and a live Steam directory lookup using a reserved test address. The Windows tray launcher initialized from the release staging directory. The release manifest parser and multipart RCON also have automated coverage. | The manager was exercised through its HTTP API. The released self-contained Linux x64 binary served the login page in Ubuntu WSL2. |
+| Real ASE | SteamCMD installed public build 21241282. The manager detected the live ASE process and returned its startup log, which identified ARK 361.7. A short follow-up run did not reach RCON readiness within its time limit and was cleaned up. On the stopped installation, the manager completed backup, restore and installation of Workshop item 731604991. | SteamCMD verified and installed public build 21241282 under CPU and memory limits. The native Linux binary resolves its shared libraries. The manager completed backup, restore, and installation of Workshop item 731604991 with the game stopped. Game startup is unverified. |
+
+The C# protocol fixture tests packet transport. The browser test uses a disposable profile and test INI. In-game Workshop loading and graceful shutdown of a ready ASE process remain unverified.
+
+## Repeat a dedicated-server check
+
+Use a disposable manager with dedicated working space. Set `ARK_TEST_URL`, `ARK_TEST_PASSWORD`, `ARK_TEST_RCON_PASSWORD` and `ARK_TEST_PROFILE`. The script edits the fixture's INI. Use `ARK_TEST_MAX_GAME_MS` to set the game budget, which defaults to 120 seconds. Set `ARK_TEST_OFFLINE=1` to run installation, backup, restoration, and optional Workshop checks without launching ASE. Override the ports with `ARK_TEST_GAME_PORT`, `ARK_TEST_QUERY_PORT` and `ARK_TEST_RCON_PORT`. Enable `ARK_TEST_VALIDATE=1` to validate the Steam installation or set `ARK_TEST_MOD_ID` to exercise a Workshop download.
+
+```text
+npm ci --prefix tests/ArkManager.WebTests
+node tests/ArkManager.WebTests/real-ark.mjs
+```
+
+
+

@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+.reference/
+latest/
+data/
+artifacts/
+TestResults/
+*.user
+node_modules/
