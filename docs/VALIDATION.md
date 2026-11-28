@@ -2,6 +2,16 @@
 
 Live game checks use a short runtime budget and an independent process cleanup deadline. Installation, backup and Workshop checks can run with the game stopped.
 
+## Native releases
+
+- All 44 automated tests passed on Windows x64 and Ubuntu WSL2 x64. The browser smoke test passed in Edge with a disposable manager. It covered sign-in, configuration, Workshop, scheduling, backups, themes, and the TEK metadata editor.
+- The public v1.4.0 Windows and Linux x64 downloads matched their GitHub SHA-256 digests. GitHub Actions built x64 and ARM64 packages for both systems. The ARM64 binaries were cross-published.
+- On a disposable GitHub Windows host, the PowerShell installer registered and started the Windows service. A repeat install preserved it. The browser upgraded v1.4.0 to v1.4.1 from GitHub and rolled back. The same profile and signed-in session survived both restarts. The uninstall step preserved the data directory. [Windows verification job](https://github.com/PoligamerYT/Ark-Server-Manager/actions/runs/46087834355/job/140802910684)
+- On Ubuntu WSL2, the Linux installer started the systemd service after its working directory was fixed. A repeat install reused it. The browser upgraded v1.4.0 to v1.4.1 from GitHub, rolled back, and verified the same profile and session. The test removed the disposable service.
+- Local supervisor fixtures on Windows and Linux also verified automatic recovery from a candidate that failed to start. These release checks did not launch an ARK game server.
+
+## Earlier game and compatibility checks
+
 | Scope | Windows | Linux |
 | --- | --- | --- |
 | Build | Windows 11 x64 and the .NET 10 SDK. | Ubuntu WSL2 x86-64 and the .NET 10 SDK. |
