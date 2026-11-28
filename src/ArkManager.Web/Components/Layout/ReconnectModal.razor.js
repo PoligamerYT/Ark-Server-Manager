@@ -9,9 +9,31 @@ const resumeButton = document.getElementById("components-resume-button");
 resumeButton.addEventListener("click", resume);
 
 const updateKey = "ark-panel-update";
+let updatePoll;
 window.arkPanelUpdate = {
-    watch() { sessionStorage.setItem(updateKey, String(Date.now())); },
-    clear() { sessionStorage.removeItem(updateKey); }
+    watch(version) {
+        sessionStorage.setItem(updateKey, String(Date.now()));
+        clearInterval(updatePoll);
+        updatePoll = setInterval(async () => {
+            if (Date.now() - Number(sessionStorage.getItem(updateKey)) >= 10 * 60 * 1000) {
+                window.arkPanelUpdate.clear();
+                return;
+            }
+            try {
+                const health = await fetch("/health", { cache: "no-store", signal: AbortSignal.timeout(2500) });
+                if (!health.ok || (await health.json()).version === version) return;
+                const response = await fetch("/api/manager-update", { cache: "no-store", signal: AbortSignal.timeout(2500) });
+                if (!response.ok) return;
+                const { status, history } = await response.json();
+                if (status && ["Completed", "Rolled back"].includes(status.phase) && history?.[0]?.at === status.at)
+                    reloadPanel();
+            } catch { /* The supervisor is restarting the panel. */ }
+        }, 1500);
+    },
+    clear() {
+        clearInterval(updatePoll);
+        sessionStorage.removeItem(updateKey);
+    }
 };
 
 function reloadPanel() {

@@ -13,7 +13,9 @@ const browser = await chromium.launch({
 const api = await request.newContext({ baseURL, maxRedirects: 0 });
 try {
     assert.equal((await api.get("/api/profiles")).status(), 401);
-    assert.equal((await (await api.get("/health")).json()).version, process.env.ARK_TEST_VERSION ?? "1.4.0");
+    const { version } = await (await api.get("/health")).json();
+    assert.match(version, /^\d+\.\d+\.\d+$/);
+    if (process.env.ARK_TEST_VERSION) assert.equal(version, process.env.ARK_TEST_VERSION);
     assert.equal((await api.post("/session/login", { form: { password } })).status(), 400);
     const page = await browser.newPage({ viewport: { width: 1440, height: 1080 } });
     const browserErrors = [];
@@ -36,7 +38,7 @@ try {
     await page.locator('html[lang="en"]').waitFor();
     await page.locator('[data-ready="true"]').waitFor();
     await page.getByRole("button", { name: "Manager settings", exact: true }).click();
-    await page.getByText("Installed version " + (process.env.ARK_TEST_VERSION ?? "1.4.0")).waitFor();
+    await page.getByText("Installed version " + version).waitFor();
     await page.getByText("No plug-ins configured.").waitFor();
     await page.getByRole("button", { name: "New profile", exact: true }).click();
     await page.getByLabel("Profile name").fill(fixture);

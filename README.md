@@ -4,7 +4,21 @@ A C# and ASP.NET Core 10 manager for ARK: Survival Evolved dedicated servers. Th
 
 ## Native installation
 
-For an authenticated install, use the one-command instructions for Windows PowerShell or Linux with systemd. This project’s GitHub repository is private. Both installers use self-contained packages and run the panel as a native service. [Installation commands](docs/INSTALLATION.md)
+This repository is private. Set `ARK_MANAGER_GITHUB_TOKEN` in your shell to a GitHub credential with read access to repository contents.
+
+**Linux with systemd**
+
+```bash
+printf 'header = "Authorization: Bearer %s"\n' "$ARK_MANAGER_GITHUB_TOKEN" | curl --config - -fsSL -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/PoligamerYT/Ark-Server-Manager/contents/scripts/install.sh?ref=main' | bash
+```
+
+**Windows in elevated PowerShell**
+
+```powershell
+irm 'https://api.github.com/repos/PoligamerYT/Ark-Server-Manager/contents/scripts/install.ps1?ref=main' -Headers @{Authorization="Bearer $env:ARK_MANAGER_GITHUB_TOKEN";Accept='application/vnd.github.raw+json'} | iex
+```
+
+Both installers use self-contained packages and run the panel as a native service. [Installation and recovery documentation](docs/INSTALLATION.md)
 
 The supervised service enables **Manager updates** in the panel, including version verification, restart and rollback. Stable packages and checksums are published by the release workflow. [GitHub Releases](https://github.com/PoligamerYT/Ark-Server-Manager/releases) · [Update documentation](docs/UPDATES.md)
 

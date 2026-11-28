@@ -45,8 +45,9 @@ jobs:
       - id: package
         shell: pwsh
         run: |
-          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '1.4.0' }
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag must be vX.Y.Z.' }
+          $project = [xml](Get-Content src/ArkManager.Web/ArkManager.Web.csproj -Raw)
+          $version = $project.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag must match the project version.' }
           ./scripts/package.ps1 -Runtime '${{ matrix.rid }}' -Version $version -Output release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "version=$version" >> $env:GITHUB_OUTPUT
@@ -99,3 +100,78 @@ jobs:
           sha256sum ark-manager-web-win-{x64,arm64}.zip ark-manager-web-linux-{x64,arm64}.tar.gz > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes ark-manager-web-* SHA256SUMS
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+  verify-released-updates:
+    if: github.ref_type == 'tag' && github.ref_name != 'v1.4.0'
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      ARK_MANAGER_GITHUB_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve the previous stable release
+        shell: pwsh
+        run: |
+          $current = [version]$env:GITHUB_REF_NAME.Substring(1)
+          $releases = gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName,isDraft,isPrerelease | ConvertFrom-Json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $previous = $releases |
+            Where-Object { !$_.isDraft -and !$_.isPrerelease -and $_.tagName -match '^v\d+\.\d+\.\d+$' } |
+            ForEach-Object { [version]$_.tagName.Substring(1) } |
+            Where-Object { $_ -lt $current } |
+            Sort-Object -Descending | Select-Object -First 1
+          if (!$previous) { throw 'A previous stable release is required.' }
+          "ARK_TEST_CURRENT=$current" >> $env:GITHUB_ENV
+          "ARK_TEST_PREVIOUS=$previous" >> $env:GITHUB_ENV
+          "ARK_MANAGER_VERSION=$previous" >> $env:GITHUB_ENV
+      - name: Install the previous Windows release and confirm repeat installation
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/install.ps1
+          ./scripts/install.ps1
+          $password = (Get-Content -LiteralPath "$env:ProgramData/ArkManagerWebData/bootstrap-password" -Raw).Trim()
+          Write-Output "::add-mask::$password"
+          "ARK_TEST_PASSWORD=$password" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Install the previous Linux release and confirm repeat installation
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash scripts/install.sh
+          bash scripts/install.sh
+          password=$(sudo cat /var/lib/arkmanager-web/bootstrap-password)
+          echo "::add-mask::$password"
+          echo "ARK_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Install browser test dependencies
+        working-directory: tests/ArkManager.WebTests
+        run: |
+          npm ci
+          npx playwright-core install chromium
+      - name: Upgrade and roll back through the web panel
+        run: node tests/ArkManager.WebTests/released-update.mjs
+      - name: Uninstall disposable Windows service
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          if (Get-Service ArkManagerWeb -ErrorAction SilentlyContinue) {
+            ./scripts/install.ps1 -Uninstall -ConfirmRemoval
+            if (!(Test-Path "$env:ProgramData/ArkManagerWebData")) { throw 'Persistent data was removed.' }
+          }
+      - name: Uninstall disposable Linux service
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          if systemctl cat arkmanager-web.service >/dev/null 2>&1; then
+            ARK_MANAGER_ACTION=uninstall ARK_MANAGER_CONFIRM_UNINSTALL=yes bash scripts/install.sh
+            sudo test -d /var/lib/arkmanager-web
+          fi

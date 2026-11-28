@@ -98,11 +98,11 @@
         var confirm = rollback ? "Restart the web panel with the previous binaries? Persistent data stays in place." :
             "Download the selected release and restart the web panel? Running ARK servers will continue.";
         if (!await JS.InvokeAsync<bool>("confirm", confirm)) return;
+        Updating = true;
         try
         {
+            await JS.InvokeVoidAsync("arkPanelUpdate.watch", ManagerUpdates.Current.ToString());
             Updater.Queue(rollback ? "previous" : GitHubRelease!.Version.ToString(), rollback);
-            Updating = true;
-            await JS.InvokeVoidAsync("arkPanelUpdate.watch");
             var start = DateTimeOffset.UtcNow.AddSeconds(-1);
             do
             {
@@ -114,7 +114,13 @@
             await JS.InvokeVoidAsync("arkPanelUpdate.clear");
         }
         catch (OperationCanceledException) when (Close.IsCancellationRequested) { }
-        catch (Exception exception) { Error = true; Message = ServerManager.Error(exception); }
+        catch (JSDisconnectedException) { }
+        catch (Exception exception)
+        {
+            await JS.InvokeVoidAsync("arkPanelUpdate.clear");
+            Error = true;
+            Message = ServerManager.Error(exception);
+        }
         finally { Updating = false; }
     }
 

@@ -87,18 +87,32 @@ try {
     $zip = Join-Path $tmp $assetName
     if ($env:ARK_MANAGER_GITHUB_TOKEN) {
         if ([string]$asset[0].id -notmatch '^\d+$') { throw 'Invalid GitHub asset ID.' }
-        $assetHeaders = @{ 'User-Agent' = 'ArkManagerWeb-Installer'; Accept = 'application/octet-stream'; Authorization = $headers.Authorization }
+        Add-Type -AssemblyName System.Net.Http
+        $handler = New-Object System.Net.Http.HttpClientHandler
+        $handler.AllowAutoRedirect = $false
+        $client = New-Object System.Net.Http.HttpClient($handler)
+        $client.Timeout = [TimeSpan]::FromMinutes(5)
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri "https://api.github.com/repos/$repo/releases/assets/$($asset[0].id)" `
-                -Headers $assetHeaders -OutFile $zip -MaximumRedirection 0 -TimeoutSec 300
-        } catch {
-            $redirect = $_.Exception.Response
-            if (!$redirect -or [int]$redirect.StatusCode -notin 301,302,303,307,308) { throw }
-            $location = [uri]$redirect.Headers['Location']
-            if (!$location.IsAbsoluteUri -or $location.Scheme -ne 'https' -or $location.UserInfo -or
-                $location.Host -notin 'release-assets.githubusercontent.com','objects.githubusercontent.com') { throw 'Unexpected GitHub download redirect.' }
-            Invoke-WebRequest -UseBasicParsing -Uri $location -OutFile $zip -TimeoutSec 300
-        }
+            $client.DefaultRequestHeaders.Add('User-Agent', 'ArkManagerWeb-Installer')
+            $client.DefaultRequestHeaders.Add('Accept', 'application/octet-stream')
+            $client.DefaultRequestHeaders.Add('Authorization', $headers.Authorization)
+            $response = $client.GetAsync("https://api.github.com/repos/$repo/releases/assets/$($asset[0].id)",
+                [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+            try {
+                if ([int]$response.StatusCode -in 301,302,303,307,308) {
+                    $location = $response.Headers.Location
+                    if (!$location -or !$location.IsAbsoluteUri -or $location.Scheme -ne 'https' -or $location.UserInfo -or
+                        $location.Host -notin 'release-assets.githubusercontent.com','objects.githubusercontent.com') {
+                        throw 'Unexpected GitHub download redirect.'
+                    }
+                    Invoke-WebRequest -UseBasicParsing -Uri $location -OutFile $zip -TimeoutSec 300
+                } else {
+                    [void]$response.EnsureSuccessStatusCode()
+                    $archiveStream = [IO.File]::Create($zip)
+                    try { $response.Content.CopyToAsync($archiveStream).GetAwaiter().GetResult() } finally { $archiveStream.Dispose() }
+                }
+            } finally { $response.Dispose() }
+        } finally { $client.Dispose() }
     } else { Invoke-WebRequest -UseBasicParsing -Uri $assetUrl -OutFile $zip -TimeoutSec 300 }
     if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $asset[0].digest.Substring(7)) { throw 'Release checksum mismatch.' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
