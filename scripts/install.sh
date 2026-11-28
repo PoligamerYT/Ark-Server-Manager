@@ -116,6 +116,7 @@ After=network.target
 [Service]
 User=arkmanager-web
 Group=arkmanager-web
+WorkingDirectory=/opt/arkmanager-web/supervisor
 ExecStart=/opt/arkmanager-web/supervisor/ArkManager.Supervisor /opt/arkmanager-web/releases /var/lib/arkmanager-web 5080
 Restart=on-failure
 RestartSec=5
@@ -130,7 +131,7 @@ UNIT
 "${elevated[@]}" systemctl enable "$service"
 "${elevated[@]}" systemctl restart "$service"
 for ((i=0; i<50; i++)); do
-    if curl -fsS --max-time 2 http://127.0.0.1:5080/health | grep -Fq "\"version\":\"$version\""; then
+    if curl -fs --max-time 2 http://127.0.0.1:5080/health | grep -Fq "\"version\":\"$version\""; then
         printf 'ARK Server Manager %s is available at http://127.0.0.1:5080\n' "$version"
         printf 'Initial password file (administrator access required): %s/bootstrap-password\n' "$data"
         printf 'Service logs: journalctl -u %s\n' "$service"
@@ -139,4 +140,5 @@ for ((i=0; i<50; i++)); do
     sleep 1
 done
 echo "The expected version did not become ready. Check journalctl -u $service and the update history." >&2
+"${elevated[@]}" systemctl status --no-pager --full "$service" >&2 || true
 exit 1

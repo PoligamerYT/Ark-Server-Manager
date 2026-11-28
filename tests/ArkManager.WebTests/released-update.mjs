@@ -7,7 +7,7 @@ const previous = process.env.ARK_TEST_PREVIOUS;
 const current = process.env.ARK_TEST_CURRENT;
 assert.ok(password && previous && current, "Set the disposable service credentials and test versions.");
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.ARK_TEST_BROWSER });
 try {
     const page = await browser.newPage({ baseURL });
     page.on("dialog", dialog => dialog.accept());

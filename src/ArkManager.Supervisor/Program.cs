@@ -17,7 +17,7 @@ var port = args.Length > 2 && int.TryParse(args[2], out var selected) ? selected
 if (port is < 1024 or > 65535 || Storage.Within(data, releases) || Storage.Within(releases, data))
     return 2;
 
-var builder = Host.CreateApplicationBuilder();
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory });
 builder.Services.AddWindowsService(service => service.ServiceName = "ArkManagerWeb");
 builder.Services.AddSingleton(new InstallLayout(Storage.SafePath(releases), Storage.SafePath(data), port));
 builder.Services.AddHostedService<PanelSupervisor>();

@@ -159,6 +159,16 @@ jobs:
           npx playwright-core install chromium
       - name: Upgrade and roll back through the web panel
         run: node tests/ArkManager.WebTests/released-update.mjs
+      - name: Capture Linux service diagnostics
+        if: failure() && runner.os == 'Linux'
+        run: sudo journalctl -u arkmanager-web.service --no-pager -n 80
+      - name: Capture Windows service diagnostics
+        if: failure() && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Get-WinEvent -FilterHashtable @{ LogName='Application'; StartTime=(Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -in 'ArkManagerWeb','ArkManager.Supervisor','.NET Runtime','Application Error' } |
+            Select-Object -First 30 TimeCreated,ProviderName,Id,Message | Format-List
       - name: Uninstall disposable Windows service
         if: always() && runner.os == 'Windows'
         shell: powershell
