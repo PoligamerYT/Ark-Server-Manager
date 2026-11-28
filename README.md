@@ -4,18 +4,16 @@ A C# and ASP.NET Core 10 manager for ARK: Survival Evolved dedicated servers. Th
 
 ## Native installation
 
-This repository is private. Set `ARK_MANAGER_GITHUB_TOKEN` in your shell to a GitHub credential with read access to repository contents.
-
 **Linux with systemd**
 
 ```bash
-printf 'header = "Authorization: Bearer %s"\n' "$ARK_MANAGER_GITHUB_TOKEN" | curl --config - -fsSL -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/PoligamerYT/Ark-Server-Manager/contents/scripts/install.sh?ref=main' | bash
+curl -fsSL https://raw.githubusercontent.com/PoligamerYT/Ark-Server-Manager/main/scripts/install.sh | bash
 ```
 
-**Windows in elevated PowerShell**
+**Windows PowerShell**
 
 ```powershell
-irm 'https://api.github.com/repos/PoligamerYT/Ark-Server-Manager/contents/scripts/install.ps1?ref=main' -Headers @{Authorization="Bearer $env:ARK_MANAGER_GITHUB_TOKEN";Accept='application/vnd.github.raw+json'} | iex
+irm https://raw.githubusercontent.com/PoligamerYT/Ark-Server-Manager/main/scripts/install.ps1 | iex
 ```
 
 Both installers use self-contained packages and run the panel as a native service. [Installation and recovery documentation](docs/INSTALLATION.md)

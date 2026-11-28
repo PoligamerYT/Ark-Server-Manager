@@ -1,6 +1,6 @@
 # Native installation
 
-The repository is `PoligamerYT/Ark-Server-Manager` on `main`. Public commands require a public repository and a published stable release. An anonymous check of the repository returned HTTP 404 during integration. Use the authenticated commands for a private repository.
+The installers download the latest stable package from the public `PoligamerYT/Ark-Server-Manager` repository. The default installation requires no GitHub token. [GitHub Releases](https://github.com/PoligamerYT/Ark-Server-Manager/releases)
 
 ## Linux with systemd
 
@@ -16,7 +16,7 @@ irm https://raw.githubusercontent.com/PoligamerYT/Ark-Server-Manager/main/script
 
 To inspect first, download the same URL to a file with `curl -fLO` or `Invoke-WebRequest -OutFile`. Read the file before running it. The installers verify the selected release package against its GitHub asset SHA-256 digest. The release includes `SHA256SUMS` for independent verification.
 
-For a private repository, set `ARK_MANAGER_GITHUB_TOKEN` in the shell to a fine-grained credential with read access to this repository's contents. Set it outside command history. On Windows, use an elevated PowerShell session for the authenticated one-liner.
+The authenticated commands are available if access becomes restricted. Set `ARK_MANAGER_GITHUB_TOKEN` in the shell to a fine-grained credential with read access to repository contents. Set it outside command history. On Windows, use an elevated PowerShell session for the authenticated one-liner.
 
 ```bash
 printf 'header = "Authorization: Bearer %s"\n' "$ARK_MANAGER_GITHUB_TOKEN" | curl --config - -fsSL -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/PoligamerYT/Ark-Server-Manager/contents/scripts/install.sh?ref=main' | bash
