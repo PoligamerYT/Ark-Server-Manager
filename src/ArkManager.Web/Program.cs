@@ -273,7 +273,12 @@ api.MapDelete("/profiles/{id:guid}", (Guid id, ServerManager manager) => { manag
 api.MapGet("/profiles/{id:guid}/launch", (Guid id, ServerManager manager) => manager.Preview(id));
 api.MapGet("/profiles/{id:guid}/status", (Guid id, ServerManager manager) => manager.Status(id));
 api.MapGet("/profiles/{id:guid}/tek-information", (Guid id, ServerManager manager) =>
-    new { metadata = manager.Profile(id).TekInformation, layout = manager.TekNativeLayout(id) });
+    new
+    {
+        metadata = manager.Profile(id).TekInformation,
+        layout = manager.TekNativeLayout(id),
+        native = manager.InspectTekNative(id)
+    });
 api.MapPut("/profiles/{id:guid}/tek-information", (Guid id, TekMetadataOptions metadata, ServerManager manager) =>
     manager.Save(manager.Profile(id) with { TekInformation = metadata }).TekInformation);
 api.MapGet("/profiles/{id:guid}/query", async (Guid id, ServerManager manager, SteamQuery query, CancellationToken token) =>

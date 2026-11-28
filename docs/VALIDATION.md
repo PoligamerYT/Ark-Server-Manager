@@ -4,7 +4,7 @@ Live game checks use a short runtime budget and an independent process cleanup d
 
 ## Native releases
 
-The v1.4.3 desktop workflow pass ran all 47 automated tests on Windows x64 and Ubuntu WSL2 x64. The Edge browser fixture exercised a two-profile settings and automation sync, inactive Workshop file discovery and draft loading, the host-configured RCON console against a local protocol fixture, authorized player save downloads, manager preference import, activity filtering and the narrow mobile layout. No ARK game server was required.
+The v1.4.4 TEK native-state pass ran all 48 automated tests on Windows x64 and Ubuntu WSL2 x64. It covers normal, incomplete, unrecognized and unsupported native layouts. The prior v1.4.3 pass ran all 47 tests and exercised the browser workflows for profile synchronization, Workshop scanning, remote RCON, save downloads, preference import, activity filtering, metadata editing and the narrow mobile layout. No ARK game server was required.
 
 - All 44 automated tests passed on Windows x64 and Ubuntu WSL2 x64. The browser smoke test passed in Edge with a disposable manager. It covered sign-in, configuration, Workshop, scheduling, backups, themes, and the TEK metadata editor.
 - The public v1.4.0 Windows and Linux x64 downloads matched their GitHub SHA-256 digests. GitHub Actions built x64 and ARM64 packages for both systems. The ARM64 binaries were cross-published.

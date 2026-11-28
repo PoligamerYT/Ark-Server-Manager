@@ -4,10 +4,24 @@
 @inject ManagerOptions Options
 
 <section class="panel">
-    <div class="panel-heading"><div><h2>TEK Launcher information</h2><p>@Layout</p></div>
+    <div class="panel-heading"><div><h2>TEKWrapper</h2><p>@Native?.Summary</p></div>
         <button @onclick="CheckLayout">Check native layout</button>
         <a class="button" href="https://github.com/Nuclearistt/TEKWrapper/releases" target="_blank" rel="noopener noreferrer">Upstream releases</a>
     </div>
+    @if (Native is { } native)
+    {
+        <dl class="info-list">
+            <dt>Native state</dt><dd><span class="badge">@NativeLabel(native.Condition)</span> @native.Platform @native.Architecture</dd>
+            <dt>Primary library</dt><dd>@(native.LibraryPresent ? "Present" : "Missing") @if (native.LibrarySha256 is { } hash) { <small class="mono">@hash[..Math.Min(16, hash.Length)]…</small> }</dd>
+            <dt>Companion library</dt><dd>@(native.CompanionPresent ? "Present" : "Missing")</dd>
+            <dt>Official version</dt><dd>@(native.OfficialVersion ?? "Unknown or not an official TEKWrapper build")</dd>
+            <dt>Checked</dt><dd>@native.CheckedAt.ToLocalTime().ToString("g")</dd>
+        </dl>
+        @foreach (var warning in native.Warnings)
+        {
+            <p class="notice" role="status">@warning</p>
+        }
+    }
     <div class="form-stack">
         <label class="switch"><input type="checkbox" @bind="Enabled" /> Include the information URL when launching</label>
         <label>External metadata URL<input type="url" @bind="ExternalUrl" maxlength="2048" /></label>
@@ -67,7 +81,7 @@
     private string SharedProfile = "";
     private string Draft = "{}";
     private string? Message;
-    private string? Layout;
+    private TekNativeState? Native;
 
     protected override void OnInitialized()
     {
@@ -86,7 +100,16 @@
         CheckLayout();
     }
 
-    private void CheckLayout() => Guard(() => Layout = Manager.TekNativeLayout(ProfileId));
+    private void CheckLayout() => Guard(() => Native = Manager.InspectTekNative(ProfileId));
+    private static string NativeLabel(TekNativeCondition state) => state switch
+    {
+        TekNativeCondition.NotInstalled => "Normal Steam layout",
+        TekNativeCondition.Incomplete => "Incomplete external layout",
+        TekNativeCondition.Official => "Official upstream build detected",
+        TekNativeCondition.Modified => "Unrecognized native libraries",
+        TekNativeCondition.Unreadable => "Native files could not be read",
+        _ => "Unsupported profile"
+    };
     private void ClearDraft() { Draft = "{}"; Message = null; }
     private void SetOther(string section, string? value) => SetDescription(section, "Other", value);
     private void Validate() => Guard(() => { Draft = TekMetadata.Parse(Draft).ToJsonString(Display); Message = "Metadata is valid."; });

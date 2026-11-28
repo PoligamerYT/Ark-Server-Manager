@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
 using ArkManager.Core;
@@ -579,23 +580,91 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
     }
 
     public string TekNativeLayout(Guid id)
+        => InspectTekNative(id).Summary;
+
+    public TekNativeState InspectTekNative(Guid id)
     {
         var profile = Profile(id);
-        if (profile.SurvivalOfTheFittest || System.Runtime.InteropServices.RuntimeInformation.OSArchitecture != System.Runtime.InteropServices.Architecture.X64)
-            return "Upstream documents x64 Survival Evolved only.";
+        var architecture = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture;
+        var platformOs = OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : "Unsupported";
+        var checkedAt = DateTimeOffset.UtcNow;
+        if (profile.SurvivalOfTheFittest || architecture != System.Runtime.InteropServices.Architecture.X64 ||
+            platformOs == "Unsupported")
+            return new(TekNativeCondition.Unsupported, false, platformOs, architecture.ToString(), false, false,
+                null, null, null, "Upstream documents x64 Survival Evolved on Windows and Linux.",
+                ["This profile cannot use the documented native layout."], checkedAt);
         var root = Root(profile);
         var binaries = Path.GetDirectoryName(platform.ServerExecutable(root))!;
         var windows = OperatingSystem.IsWindows();
         var library = windows ? Path.Combine(root, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64", "steam_api64.dll")
             : Path.Combine(binaries, "libsteam_api.so");
         var companion = Path.Combine(binaries, windows ? "steam_api64_o.dll" : "libsteam_api_o.so");
-        return (File.Exists(Storage.SafePath(library)), File.Exists(Storage.SafePath(companion))) switch
+        var libraryPresent = File.Exists(Storage.SafePath(library));
+        var companionPresent = File.Exists(Storage.SafePath(companion));
+        var warnings = new List<string>();
+        var libraryHash = libraryPresent ? TryHash(Storage.SafePath(library), "primary library", warnings) : null;
+        var companionHash = companionPresent ? TryHash(Storage.SafePath(companion), "companion library", warnings) : null;
+        var officialVersion = libraryHash is null ? null : TekNativeFingerprints.Version(libraryHash);
+        var condition = (libraryPresent, companionPresent, officialVersion) switch
         {
-            (true, true) => "Both libraries are present. Native wrapper identity and version are unverified.",
-            (true, false) => "Only the normal Steam library path is populated.",
-            (false, true) => "The primary Steam library is missing. The companion file is present.",
-            _ => "The Steam library paths are empty."
+            _ when libraryPresent && libraryHash is null || companionPresent && companionHash is null => TekNativeCondition.Unreadable,
+            (true, true, not null) => TekNativeCondition.Official,
+            (true, true, null) => TekNativeCondition.Modified,
+            (true, false, not null) => TekNativeCondition.Incomplete,
+            (true, false, null) => TekNativeCondition.NotInstalled,
+            (false, true, _) => TekNativeCondition.Incomplete,
+            _ => TekNativeCondition.NotInstalled
         };
+        var summary = condition switch
+        {
+            TekNativeCondition.Official => $"Official upstream binary {officialVersion} is installed outside manager control.",
+            TekNativeCondition.Modified => "Both native library paths are present. The primary library does not match a known official release.",
+            TekNativeCondition.Incomplete when libraryPresent => $"The primary file matches official {officialVersion}, but the companion library is missing.",
+            TekNativeCondition.Incomplete => "The primary Steam library is missing while a companion library is present.",
+            TekNativeCondition.Unreadable => "One or more native library files could not be read for identity verification.",
+            TekNativeCondition.NotInstalled => "The normal Steam library layout is present without the external companion file.",
+            _ => "The native layout cannot be checked."
+        };
+        if (condition is not TekNativeCondition.NotInstalled)
+            warnings.Add("This integration checks an externally managed binary. The manager never installs, repairs, updates, removes, or restores it. Verify its source, license, and server-security requirements independently.");
+        if (condition == TekNativeCondition.Modified)
+            warnings.Add("The installed file may be a different build or an unrelated Steam library. Its version is unknown.");
+        return new(condition, true, platformOs, architecture.ToString(), libraryPresent, companionPresent,
+            libraryHash, companionHash, officialVersion, summary, warnings, checkedAt);
+    }
+
+    private static string Hash(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            81920, FileOptions.SequentialScan);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+
+    private static string? TryHash(string path, string label, List<string> warnings)
+    {
+        try { return Hash(path); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            warnings.Add($"The {label} file is present but could not be read for identity verification.");
+            return null;
+        }
+    }
+
+    private static void ReportTekChange(ServerProfile profile, TekNativeState? before,
+        Func<Guid, TekNativeState> inspect, Action<string, int?> report)
+    {
+        if (before is null || before.Condition is TekNativeCondition.NotInstalled or TekNativeCondition.Unsupported)
+            return;
+        var after = inspect(profile.Id);
+        if (after.LibrarySha256 == before.LibrarySha256 && after.CompanionPresent == before.CompanionPresent)
+        {
+            report("External native libraries are unchanged after SteamCMD.", null);
+            return;
+        }
+        if (after.CompanionPresent && after.Condition is TekNativeCondition.Official or TekNativeCondition.Modified)
+            report("SteamCMD changed a native library while an external companion file remains. Verify the installation before starting the server.", null);
+        else
+            report("SteamCMD changed or removed an externally managed native library. The manager did not restore it.", null);
     }
 
     public string BackupArchive(Guid id, string name)
@@ -822,9 +891,11 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             case Operation.Update:
             case Operation.Validate:
                 RequireStopped(profile);
+                var nativeBefore = InspectTekNative(profile.Id);
                 var installRoot = Root(profile);
                 CheckInstalledEdition(profile, installRoot);
                 await steam.RunAsync(installRoot, profile.SteamBranch, operation == Operation.Validate, report, token, profile.DedicatedAppId);
+                ReportTekChange(profile, nativeBefore, InspectTekNative, report);
                 return;
             case Operation.UpdateAndRestart:
             case Operation.StopAndUpdate:
@@ -954,6 +1025,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             await StopAsync(profile, false, token);
         if (process is not null || shutdownUpdate)
             SetIntent(profile.Id, false);
+        var nativeBefore = updateGame ? InspectTekNative(profile.Id) : null;
 
         if (operation == Operation.BackupAndRestart)
         {
@@ -974,6 +1046,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             {
                 CheckInstalledEdition(profile, root);
                 await steam.RunAsync(root, profile.SteamBranch, shutdownUpdate, report, token, profile.DedicatedAppId);
+                ReportTekChange(profile, nativeBefore, InspectTekNative, report);
             }
             if (mods.Length > 0)
                 await workshop.InstallAsync(root, mods, report, token, profile.GameAppId);

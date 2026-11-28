@@ -8,4 +8,6 @@ The prior updater staged verification through an operator-configured HTTPS manif
 
 The desktop sync, mod inspection, Open RCON, player profile and tribe profile dialogs have web workflows. Sync copies explicit configured gameplay values and profile automation settings, with preview, stopped-target checks and stale-file detection. The mod scan shows whether both parts of a Workshop installation are present. The remote console uses host-defined endpoints. Player and tribe details provide browser downloads in place of opening Explorer on the server. [Web equivalents](UI_REFERENCE.md)
 
+TEK launcher metadata and native layout diagnostics are complete. Binary installation and replacement remain deliberately unsupported because the upstream binary's primary behavior is Steam ownership-check bypass. See the [TEKWrapper integration boundary](TEKWRAPPER_INTEGRATION.md).
+
 The Windows plug-in adapter covers the documented IPlugin and IAlertPlugin interfaces. Third-party behavior depends on the plug-in. Host deployment settings are configured on the host. Specialized structured import edge cases and live gameplay outcomes need evidence from representative servers and saved profiles. [Validation evidence](VALIDATION.md)

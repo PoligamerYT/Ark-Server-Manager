@@ -519,6 +519,31 @@ public sealed class ManagerTests : IDisposable
     }
 
     [Fact]
+    public void TekNativeStateDistinguishesNormalIncompleteAndUnrecognizedLayouts()
+    {
+        var (manager, _) = Create();
+        var profile = manager.Save(new());
+        var executable = new ArkPlatform().ServerExecutable(profile.Directory);
+        var binaries = Path.GetDirectoryName(executable)!;
+        var library = OperatingSystem.IsWindows()
+            ? Path.Combine(profile.Directory, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64", "steam_api64.dll")
+            : Path.Combine(binaries, "libsteam_api.so");
+        var companion = Path.Combine(binaries, OperatingSystem.IsWindows() ? "steam_api64_o.dll" : "libsteam_api_o.so");
+        Directory.CreateDirectory(Path.GetDirectoryName(library)!);
+        Directory.CreateDirectory(binaries);
+        File.WriteAllText(library, "stock fixture");
+        Assert.Equal(TekNativeCondition.NotInstalled, manager.InspectTekNative(profile.Id).Condition);
+        File.WriteAllText(companion, "companion fixture");
+        var modified = manager.InspectTekNative(profile.Id);
+        Assert.Equal(TekNativeCondition.Modified, modified.Condition);
+        Assert.Equal(64, modified.LibrarySha256!.Length);
+        File.Delete(library);
+        Assert.Equal(TekNativeCondition.Incomplete, manager.InspectTekNative(profile.Id).Condition);
+        var tournament = manager.Save(new() { Name = "SOTF", SurvivalOfTheFittest = true });
+        Assert.Equal(TekNativeCondition.Unsupported, manager.InspectTekNative(tournament.Id).Condition);
+    }
+
+    [Fact]
     public void SurvivalOfTheFittestImportUsesItsOwnManifestAndLaunchSettings()
     {
         var (manager, _) = Create();

@@ -134,6 +134,21 @@ public sealed record ProfileAutomationChange(Guid ProfileId, long Revision, bool
 public sealed record InstalledWorkshopFile(string Id, bool Active, bool Required, bool HasContent, bool HasDescriptor);
 public sealed record RemoteConsoleTarget(string Name, string Address, int Port = 32330);
 
+public enum TekNativeCondition
+{
+    Unsupported,
+    NotInstalled,
+    Incomplete,
+    Official,
+    Modified,
+    Unreadable
+}
+
+public sealed record TekNativeState(TekNativeCondition Condition, bool Supported, string Platform,
+    string Architecture, bool LibraryPresent, bool CompanionPresent, string? LibrarySha256,
+    string? CompanionSha256, string? OfficialVersion, string Summary, IReadOnlyList<string> Warnings,
+    DateTimeOffset CheckedAt);
+
 public sealed class ManagerOptions
 {
     public RemoteConsoleTarget[] RemoteConsoles { get; set; } = [];
