@@ -1,9 +1,10 @@
 ﻿@inherits LayoutComponentBase
+@inject PortalText PageText
 
 @Body
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
+    @PageText["The page could not be loaded."]
+    <a href="." class="reload">@PageText["Reload"]</a>
     <span class="dismiss">🗙</span>
 </div>

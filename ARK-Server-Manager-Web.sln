@@ -17,6 +17,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ArkManager.Tests", "tests\A
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ArkManager.ProcessFixture", "tests\ArkManager.ProcessFixture\ArkManager.ProcessFixture.csproj", "{642C1006-B728-46F2-B7B3-9BB5A84F90C9}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ArkManager.Supervisor", "src\ArkManager.Supervisor\ArkManager.Supervisor.csproj", "{9246FFEE-5363-453A-AED0-095E81045490}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -87,6 +89,18 @@ Global
 		{642C1006-B728-46F2-B7B3-9BB5A84F90C9}.Release|x64.Build.0 = Release|Any CPU
 		{642C1006-B728-46F2-B7B3-9BB5A84F90C9}.Release|x86.ActiveCfg = Release|Any CPU
 		{642C1006-B728-46F2-B7B3-9BB5A84F90C9}.Release|x86.Build.0 = Release|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Debug|x64.Build.0 = Debug|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Debug|x86.Build.0 = Debug|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Release|x64.ActiveCfg = Release|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Release|x64.Build.0 = Release|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Release|x86.ActiveCfg = Release|Any CPU
+		{9246FFEE-5363-453A-AED0-095E81045490}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -97,5 +111,6 @@ Global
 		{B3BC8D9F-B94B-4EA2-B6FF-23276AD4F57A} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{9EA6CD57-A78E-46F2-A763-C4DEAA1597A6} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{642C1006-B728-46F2-B7B3-9BB5A84F90C9} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{9246FFEE-5363-453A-AED0-095E81045490} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

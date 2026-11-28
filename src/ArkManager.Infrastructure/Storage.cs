@@ -15,6 +15,9 @@ public sealed class Storage
     {
         Data = SafePath(options.DataPath);
         LinuxFirewallZone = options.LinuxFirewallZone;
+        LiveBackupSaveDelay = TimeSpan.FromSeconds(Math.Clamp(options.LiveBackupSaveDelaySeconds, 0, 600));
+        ShutdownNotice = TimeSpan.FromSeconds(Math.Clamp(options.ShutdownNoticeSeconds, 0, 3600));
+        ShutdownSaveDelay = TimeSpan.FromSeconds(Math.Clamp(options.ShutdownSaveDelaySeconds, 0, 600));
         AllowedServerExecutables = options.AllowedServerExecutables.Select(NormalizeExecutable).Distinct(PathComparer).ToArray();
         roots = options.ServerRoots.Length == 0
             ? [Path.Combine(Data, "servers")]
@@ -32,6 +35,9 @@ public sealed class Storage
 
     public string Data { get; }
     internal string? LinuxFirewallZone { get; }
+    internal TimeSpan LiveBackupSaveDelay { get; }
+    internal TimeSpan ShutdownNotice { get; }
+    internal TimeSpan ShutdownSaveDelay { get; }
     public IReadOnlyList<string> AllowedServerExecutables { get; }
     private static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 

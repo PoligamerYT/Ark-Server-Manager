@@ -3,11 +3,11 @@
 
 
 <section class="panel">
-    <div class="panel-heading"><div><h2>Game data</h2><p>Look up ASE identifiers for server settings and overrides.</p></div></div>
+    <div class="panel-heading"><div><h2>@PageText["Game data"]</h2><p>@PageText["Look up ASE identifiers for server settings and overrides."]</p></div></div>
     <details>
         <summary>@UiText["Manage catalog files"]</summary>
         <div class="form-stack">
-            <label>Import .gamedata file <InputFile accept=".gamedata" OnChange="Import" disabled="@Busy" /></label>
+            <label>@PageText["Import .gamedata file"] <InputFile accept=".gamedata" OnChange="Import" disabled="@Busy" /></label>
             <div class="actions">
                 <button @onclick="Reload" disabled="@Busy">@UiText["Validate and reload catalogs"]</button>
                 @if (Files.Any(file => file.Imported))
@@ -19,11 +19,11 @@
             {
                 <div class="notice" role="status">
                     <p>@(Confirm == "" ? "Remove all imported catalogs?" : $"Remove {Confirm}?")</p>
-                    <button class="danger" @onclick="Remove" disabled="@Busy">Confirm removal</button>
-                    <button @onclick="() => Confirm = null">Cancel</button>
+                    <button class="danger" @onclick="Remove" disabled="@Busy">@PageText["Confirm removal"]</button>
+                    <button @onclick="() => Confirm = null">@PageText["Cancel"]</button>
                 </div>
             }
-            @if (Message is not null) { <p class="notice @(Failed ? "error" : "")" role="status">@Message</p> }
+            @if (Message is not null) { <p class="notice @(Failed ? "error" : "")" role="status">@PageText[Message]</p> }
             @foreach (var file in Files)
             {
                 <div class="actions" @key="(file.Name, file.Imported)">
@@ -32,7 +32,7 @@
                     {
                         <button @onclick="() => Confirm = file.Name" disabled="@Busy">Remove @file.Name</button>
                     }
-                    else { <small>Host catalog</small> }
+                    else { <small>@PageText["Host catalog"]</small> }
                 </div>
             }
         </div>
@@ -40,16 +40,16 @@
     @if (Library.HasSources)
     {
         <div class="settings-grid profile-grid">
-            <label>Category
+            <label>@PageText["Category"]
                 <select @bind="Category">
-                    <option value="">All categories</option>
+                    <option value="">@PageText["All categories"]</option>
                     @foreach (var category in GameDataLibrary.Categories)
                     {
                         <option value="@category">@category</option>
                     }
                 </select>
             </label>
-            <label>@UiText["Search"]<input type="search" @bind="Query" @bind:event="oninput" placeholder="Name or identifier" /></label>
+            <label>@UiText["Search"]<input type="search" @bind="Query" @bind:event="oninput" placeholder="@PageText["Name or identifier"]" /></label>
         </div>
         var (matches, error) = Search();
         @if (error is not null)
@@ -58,12 +58,12 @@
         }
         else if (matches.Count == 0)
         {
-            <p class="empty">No matching game data.</p>
+            <p class="empty">@PageText["No matching game data."]</p>
         }
         else
         {
             <div class="table-wrap"><table>
-                <thead><tr><th>@UiText["Name"]</th><th>Identifier</th><th>Source</th></tr></thead>
+                <thead><tr><th>@UiText["Name"]</th><th>@PageText["Identifier"]</th><th>@PageText["Source"]</th></tr></thead>
                 <tbody>
                     @foreach (var entry in matches)
                     {
@@ -73,7 +73,7 @@
             </table></div>
             @if (matches.Count == 100)
             {
-                <p class="muted">Showing 100 results. Refine the search to see other entries.</p>
+                <p class="muted">@PageText["Showing 100 results. Refine the search to see other entries."]</p>
             }
         }
     }

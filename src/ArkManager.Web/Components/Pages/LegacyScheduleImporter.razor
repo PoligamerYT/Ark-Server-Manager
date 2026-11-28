@@ -1,0 +1,92 @@
+@using Microsoft.AspNetCore.Components.Forms
+@inject ScheduleStore Schedules
+@inject ManagerOptions Options
+
+<details class="panel-footer">
+    <summary>@PageText["Import desktop ASM schedules"]</summary>
+    <div class="settings-grid profile-grid">
+        <label>@PageText["ASM profile"]<InputFile @key="ProfileId" accept=".profile,.json" OnChange="SelectFile" /></label>
+        <label>@PageText["Backup interval (minutes)"]<input type="number" min="1" max="525600" @bind="BackupMinutes" @bind:after="Preview" /></label>
+        <label>@PageText["Update interval (minutes)"]<input type="number" min="1" max="525600" @bind="UpdateMinutes" @bind:after="Preview" /></label>
+        @if (Drafts.Any(draft => draft.LocalTime is not null))
+        {
+            <label>@PageText["Original time zone"]<input @bind="TimeZoneId" maxlength="100" /></label>
+        }
+    </div>
+    @if (Drafts.Count > 0)
+    {
+        <ul>
+            @foreach (var draft in Drafts)
+            {
+                <li>@OperationLabel(draft.Operation) · @(draft.LocalTime is { } time
+                    ? $"{string.Join(", ", draft.Weekdays!.Select(PortalText.DayName))} · {time:HH:mm}"
+                    : PageText.Format("every {0} min", draft.IntervalMinutes))</li>
+            }
+        </ul>
+        <button @onclick="Save">@PageText["Import schedules"]</button>
+    }
+    @if (Status is not null) { <p role="status">@PageText[Status]</p> }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public Guid ProfileId { get; set; }
+    [Parameter, EditorRequired] public Func<Operation, string> OperationLabel { get; set; } = null!;
+    [Parameter] public EventCallback OnImported { get; set; }
+
+    private string? Source;
+    private string? Status;
+    private int BackupMinutes;
+    private int UpdateMinutes;
+    private string TimeZoneId = TimeZoneInfo.Local.Id;
+    private IReadOnlyList<LegacySchedule> Drafts = [];
+
+    protected override void OnInitialized()
+    {
+        BackupMinutes = Options.LegacyBackupMinutes;
+        UpdateMinutes = Options.LegacyUpdateMinutes;
+    }
+
+    private async Task SelectFile(InputFileChangeEventArgs args)
+    {
+        Source = null;
+        Drafts = [];
+        try
+        {
+            await using var stream = args.File.OpenReadStream(2_000_000);
+            using var text = new StreamReader(stream);
+            Source = await text.ReadToEndAsync();
+            Preview();
+        }
+        catch (IOException)
+        {
+            Status = "Could not read the profile. Select a file smaller than 2 MB.";
+        }
+    }
+
+    private void Preview()
+    {
+        if (Source is null) return;
+        Drafts = [];
+        try
+        {
+            Drafts = LegacySchedules.Read(Source, BackupMinutes, UpdateMinutes);
+            Status = Drafts.Count == 0 ? "This profile has no enabled schedules." : null;
+        }
+        catch (System.Text.Json.JsonException) { Status = "The profile does not contain valid JSON."; }
+        catch (ManagerException exception) { Status = exception.Message; }
+    }
+
+    private async Task Save()
+    {
+        try
+        {
+            var count = Schedules.ImportLegacy(ProfileId, Drafts, DateTimeOffset.UtcNow, TimeZoneId.Trim());
+            Source = null;
+            Drafts = [];
+            Status = count == 0 ? "These schedules already exist." : PageText.Format("Imported {0} scheduled operation(s).", count);
+            await OnImported.InvokeAsync();
+        }
+        catch (ManagerException exception) { Status = exception.Message; }
+        catch (IOException) { Status = "Could not save the schedules."; }
+    }
+}

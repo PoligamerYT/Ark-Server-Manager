@@ -1,10 +1,17 @@
 using System.Globalization;
+using ArkManager.Core;
 using Microsoft.AspNetCore.Localization;
 
 namespace ArkManager.Web;
 
-public sealed class PortalText
+public sealed class PortalText(ManagerOptions options, ILogger<PortalText> logger)
 {
+    private readonly LegacyLocalization legacy = new(options, logger);
+
+    public string Setting(string property, string fallback) => CultureInfo.CurrentUICulture.Name == "en" ? fallback : legacy.Setting(property, 0) ?? fallback;
+    public string? SettingHelp(string property) => legacy.Setting(property, 1);
+    public string Format(string message, params object?[] arguments) => string.Format(CultureInfo.CurrentCulture, this[message], arguments);
+    public static string DayName(DayOfWeek day) => CultureInfo.CurrentUICulture.DateTimeFormat.GetDayName(day);
     public static IReadOnlyList<(string Culture, string Name)> Languages { get; } =
     [
         ("en", "English"), ("en-AU", "English (Australia)"), ("de-DE", "Deutsch"), ("es", "Español"),

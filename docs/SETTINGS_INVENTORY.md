@@ -2,6 +2,8 @@
 
 Bindings recovered from ServerProfile and Config in ASM 1.1.447.1. Defaults are the legacy metadata expressions. The web catalog includes direct numeric ranges and supported field dependencies recovered from the legacy controls. Recovered converter-dependent ranges are recorded in native INI units. Custom serializers and derived defaults still require individual review.
 
+The optional idle timeout and tribute limits accept an empty value to omit the corresponding INI key. The eight item-stat caps are written as `ItemStatClamps[0]` through `ItemStatClamps[7]` in `Game.ini`. A saved cap enables `ClampItemStats` at launch unless the profile sets an explicit map URL value. The imprint limit is a profile-level launch setting, serialized as `-imprintlimit` when enabled.
+
 | Legacy property | Type | Default expression | Category | File | Section | Key | Serialization options |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ServerName | string | Config.Default.DefaultServerName | Administration | GameUserSettings.ini | SessionSettings | SessionName |  |

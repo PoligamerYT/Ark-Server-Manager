@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using ArkManager.Core;
 
@@ -6,14 +7,15 @@ namespace ArkManager.Infrastructure;
 
 public sealed partial class SteamInstaller(IArkPlatform platform, SteamTools tools)
 {
-    public async Task RunAsync(string root, string branch, bool validate, Action<string, int?> report, CancellationToken token)
+    public async Task RunAsync(string root, string branch, bool validate, Action<string, int?> report, CancellationToken token,
+        int dedicatedApp = ServerProfile.SurvivalEvolvedServerApp)
     {
         await tools.Gate.WaitAsync(token);
-        try { await RunCoreAsync(root, branch, validate, report, token); }
+        try { await RunCoreAsync(root, branch, validate, report, token, dedicatedApp.ToString(CultureInfo.InvariantCulture)); }
         finally { tools.Gate.Release(); }
     }
 
-    private async Task RunCoreAsync(string root, string branch, bool validate, Action<string, int?> report, CancellationToken token)
+    private async Task RunCoreAsync(string root, string branch, bool validate, Action<string, int?> report, CancellationToken token, string appId)
     {
         var executable = tools.Resolve();
         Directory.CreateDirectory(root);
@@ -21,7 +23,7 @@ public sealed partial class SteamInstaller(IArkPlatform platform, SteamTools too
         info.RedirectStandardError = true;
         info.RedirectStandardOutput = true;
         foreach (var argument in new[] { "+force_install_dir", root, "+login", "anonymous",
-                     "+app_update", "376030" })
+                     "+app_update", appId })
             info.ArgumentList.Add(argument);
         if (branch.Length > 0)
         {
@@ -39,7 +41,7 @@ public sealed partial class SteamInstaller(IArkPlatform platform, SteamTools too
             await process.WaitForExitAsync(token);
             var results = await Task.WhenAll(output, errors);
             if (process.ExitCode != 0 || !results.Any(success => success) || !File.Exists(platform.ServerExecutable(root)))
-                throw new ManagerException($"SteamCMD could not verify installation of app 376030 (exit code {process.ExitCode}). Review the activity log.");
+                throw new ManagerException($"SteamCMD could not verify installation of app {appId} (exit code {process.ExitCode}). Review the activity log.");
         }
         catch (OperationCanceledException)
         {
@@ -58,7 +60,7 @@ public sealed partial class SteamInstaller(IArkPlatform platform, SteamTools too
                 if (line.Length == 0)
                     continue;
                 installed |= line.Contains("Success!", StringComparison.OrdinalIgnoreCase) &&
-                    line.Contains("376030", StringComparison.Ordinal);
+                    line.Contains($"'{appId}'", StringComparison.Ordinal);
                 var match = Percentage().Match(line);
                 report(line.Length > 1000 ? line[..1000] : line,
                     match.Success && int.TryParse(match.Groups[1].Value, out var progress) ? progress : null);
@@ -67,7 +69,7 @@ public sealed partial class SteamInstaller(IArkPlatform platform, SteamTools too
         }
     }
 
-    public async Task<string> LatestBuildAsync(string branch, CancellationToken token)
+    public async Task<string> LatestBuildAsync(string branch, CancellationToken token, int dedicatedApp = ServerProfile.SurvivalEvolvedServerApp)
     {
         await tools.Gate.WaitAsync(token);
         try
@@ -75,7 +77,7 @@ public sealed partial class SteamInstaller(IArkPlatform platform, SteamTools too
             var info = ArkPlatform.Command(tools.Resolve());
             info.RedirectStandardError = true;
             info.RedirectStandardOutput = true;
-            foreach (var argument in new[] { "+login", "anonymous", "+app_info_update", "1", "+app_info_print", "376030", "+quit" })
+            foreach (var argument in new[] { "+login", "anonymous", "+app_info_update", "1", "+app_info_print", dedicatedApp.ToString(CultureInfo.InvariantCulture), "+quit" })
                 info.ArgumentList.Add(argument);
             using var process = Process.Start(info) ?? throw new ManagerException("SteamCMD did not start.");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -118,9 +120,14 @@ public sealed partial class SteamInstaller(IArkPlatform platform, SteamTools too
         return build.Success ? build.Groups[1].Value : null;
     }
 
-    public static string? BuildId(string root)
+    public static bool HasApp(string root, int appId) => File.Exists(ManifestPath(root, appId));
+
+    private static string ManifestPath(string root, int appId) =>
+        Storage.SafePath(Path.Combine(root, "steamapps", FormattableString.Invariant($"appmanifest_{appId}.acf")));
+
+    public static string? BuildId(string root, int appId = ServerProfile.SurvivalEvolvedServerApp)
     {
-        var path = Storage.SafePath(Path.Combine(root, "steamapps", "appmanifest_376030.acf"));
+        var path = ManifestPath(root, appId);
         if (!File.Exists(path))
             return null;
         var match = Regex.Match(File.ReadAllText(path), "\"buildid\"\\s+\"([0-9]+)\"");

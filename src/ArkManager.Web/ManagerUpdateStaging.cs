@@ -39,36 +39,8 @@ internal static class ManagerUpdateStaging
                 return 3;
             }
 
-            var staged = Storage.SafePath(installed + ".staged");
-            if (Directory.Exists(staged) || File.Exists(staged))
-                throw new ManagerException("An update is already staged for this release.");
-
-            var scratch = Storage.SafePath(installed + ".update-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(scratch);
-            try
-            {
-                var package = Path.Combine(scratch, "package.bin");
-                await DownloadAsync(http, release, package, timeout.Token);
-                var files = Path.Combine(scratch, "files");
-                Directory.CreateDirectory(files);
-                Extract(package, files, timeout.Token);
-                if (!File.Exists(Path.Combine(files, binary)) ||
-                    !File.Exists(Path.Combine(files, "ArkManager.Web.dll")) ||
-                    !File.Exists(Path.Combine(files, "wwwroot", "_framework", "blazor.web.js")))
-                    throw new ManagerException("The package does not contain a complete manager release.");
-                var version = System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(files, "ArkManager.Web.dll")).Version;
-                if (version is null || new Version(version.Major, version.Minor, version.Build) != release.Version)
-                    throw new ManagerException("The package version does not match the release manifest.");
-                File.WriteAllText(Path.Combine(files, ".ark-update-version"), release.Version.ToString());
-                Directory.Move(files, staged);
-                Console.WriteLine($"Manager {release.Version} staged successfully.");
-            }
-            finally
-            {
-                if (Directory.Exists(scratch) && Storage.SamePath(scratch, Storage.SafePath(scratch)) &&
-                    Storage.SamePath(Path.GetDirectoryName(scratch)!, Path.GetDirectoryName(installed)!))
-                    Directory.Delete(scratch, recursive: true);
-            }
+            await StageAsync(installed, release, http, timeout.Token);
+            Console.WriteLine($"Manager {release.Version} staged successfully.");
             return 0;
         }
         catch (Exception exception) when (exception is ManagerException or IOException or HttpRequestException or
@@ -79,9 +51,57 @@ internal static class ManagerUpdateStaging
         }
     }
 
+    internal static async Task StageAsync(string installed, ManagerRelease release, HttpClient http, CancellationToken token)
+    {
+            var binary = OperatingSystem.IsWindows() ? "ArkManager.Web.exe" : "ArkManager.Web";
+            var staged = Storage.SafePath(installed + ".staged");
+            if (Directory.Exists(staged) || File.Exists(staged))
+                throw new ManagerException("An update is already staged for this release.");
+
+            var scratch = Storage.SafePath(installed + ".update-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(scratch);
+            try
+            {
+                var package = Path.Combine(scratch, "package.bin");
+                await DownloadAsync(http, release, package, token);
+                var files = Path.Combine(scratch, "files");
+                Directory.CreateDirectory(files);
+                Extract(package, files, token);
+                if (!File.Exists(Path.Combine(files, binary)) ||
+                    !File.Exists(Path.Combine(files, "ArkManager.Web.dll")) ||
+                    !File.Exists(Path.Combine(files, "wwwroot", "_framework", "blazor.web.js")))
+                    throw new ManagerException("The package does not contain a complete manager release.");
+                var version = System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(files, "ArkManager.Web.dll")).Version;
+                if (version is null || new Version(version.Major, version.Minor, version.Build) != release.Version)
+                    throw new ManagerException("The package version does not match the release manifest.");
+                File.WriteAllText(Path.Combine(files, ".ark-update-version"), release.Version.ToString());
+                Directory.Move(files, staged);
+            }
+            finally
+            {
+                if (Directory.Exists(scratch) && Storage.SamePath(scratch, Storage.SafePath(scratch)) &&
+                    Storage.SamePath(Path.GetDirectoryName(scratch)!, Path.GetDirectoryName(installed)!))
+                    Directory.Delete(scratch, recursive: true);
+            }
+    }
+
     private static async Task DownloadAsync(HttpClient http, ManagerRelease release, string destination, CancellationToken token)
     {
-        using var response = await http.GetAsync(release.Package, HttpCompletionOption.ResponseHeadersRead, token);
+        using var request = new HttpRequestMessage(HttpMethod.Get, release.Package);
+        var api = release.Package.Host == "api.github.com" && release.Package.AbsolutePath.StartsWith(
+            $"/repos/{GitHubManagerReleases.Repository}/releases/assets/", StringComparison.Ordinal);
+        if (api && GitHubManagerReleases.Credential is { } credential)
+        {
+            request.Headers.Accept.ParseAdd("application/octet-stream");
+            request.Headers.UserAgent.ParseAdd("ArkManagerWeb/1.0");
+            request.Headers.Authorization = new("Bearer", credential);
+        }
+        using var initial = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        using var redirected = (api || release.Package.Host == "github.com") && (int)initial.StatusCode is >= 300 and < 400 &&
+            initial.Headers.Location is { IsAbsoluteUri: true, Scheme: "https" } location && location.UserInfo.Length == 0 &&
+            location.Host is "release-assets.githubusercontent.com" or "objects.githubusercontent.com"
+            ? await http.GetAsync(location, HttpCompletionOption.ResponseHeadersRead, token) : null;
+        var response = redirected ?? initial;
         if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > PackageLimit)
             throw new ManagerException("The release package is unavailable or exceeds the download limit.");
         await using var source = await response.Content.ReadAsStreamAsync(token);

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
+using ArkManager.Infrastructure;
 
 namespace ArkManager.Web;
 
@@ -19,20 +20,29 @@ public sealed class CircuitAuthentication(ILoggerFactory loggerFactory, SessionR
     }
 }
 
-public sealed class SessionRegistry
+public sealed class SessionRegistry(Storage storage)
 {
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> revoked = new();
+    private readonly object gate = new();
+    private readonly string path = Path.Combine(storage.Data, "revoked-sessions.json");
+    private Dictionary<string, long>? revoked;
+    private Dictionary<string, long> Load() => revoked ??= Storage.Read<Dictionary<string, long>>(path) ?? [];
 
-    public bool Valid(string id, long expires) =>
-        expires > DateTimeOffset.UtcNow.ToUnixTimeSeconds() && !revoked.ContainsKey(id);
+    public bool Valid(string id, long expires)
+    {
+        lock (gate)
+            return expires > DateTimeOffset.UtcNow.ToUnixTimeSeconds() && !Load().ContainsKey(id);
+    }
 
     public void Revoke(string id, long expires)
     {
-        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        foreach (var entry in revoked.Where(entry => entry.Value <= now))
-            revoked.TryRemove(entry.Key, out _);
-        if (expires > now)
-            revoked[id] = expires;
+        lock (gate)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var next = Load().Where(entry => entry.Value > now).ToDictionary();
+            if (expires > now) next[id] = expires;
+            Storage.Save(path, next);
+            revoked = next;
+        }
     }
 }
 

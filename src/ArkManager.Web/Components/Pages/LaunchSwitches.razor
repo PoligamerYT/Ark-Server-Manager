@@ -1,16 +1,16 @@
 <details>
-    <summary>Launch switches</summary>
+    <summary>@PageText["Launch switches"]</summary>
     @foreach (var group in LaunchSettings.Switches.GroupBy(setting => setting.Group))
     {
         <div class="launch-group">
-            <h3>@group.Key</h3>
+            <h3>@PageText[group.Key]</h3>
             <div class="settings-grid">
                 @foreach (var setting in group)
                 {
                     <label class="switch" title="@setting.Argument">
                         <input type="checkbox" checked="@IsEnabled(setting.Argument)"
                                @onchange="args => Set(setting.Argument, args.Value is true)" />
-                        @setting.Label
+                        @PageText[setting.Label]
                     </label>
                 }
             </div>

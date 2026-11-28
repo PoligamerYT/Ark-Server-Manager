@@ -27,6 +27,13 @@ public sealed class WorkshopInstaller(SteamTools tools)
             File.Exists(Storage.SafePath(Path.Combine(mods, id + ".mod")));
     }
 
+    public DateTimeOffset? InstalledAt(string root, string id)
+    {
+        if (!Installed(root, id)) return null;
+        var descriptor = Storage.SafePath(Path.Combine(root, "ShooterGame", "Content", "Mods", id + ".mod"));
+        return File.GetLastWriteTimeUtc(descriptor);
+    }
+
     public string? ReadMap(string root, string id)
     {
         if (!Installed(root, id))
@@ -40,7 +47,8 @@ public sealed class WorkshopInstaller(SteamTools tools)
         return ReadCount(reader, 2048) > 0 ? ReadString(reader) : null;
     }
 
-    public async Task InstallAsync(string root, string[] ids, Action<string, int?> report, CancellationToken token)
+    public async Task InstallAsync(string root, string[] ids, Action<string, int?> report, CancellationToken token,
+        int gameApp = ServerProfile.SurvivalEvolvedApp)
     {
         if (ids.Length == 0)
             throw new ManagerException("Set at least one Workshop ID before downloading.");
@@ -52,7 +60,7 @@ public sealed class WorkshopInstaller(SteamTools tools)
             {
                 var id = ids[index];
                 report("Downloading Workshop item " + id, index * 100 / ids.Length);
-                var output = await DownloadAsync(executable, id, token);
+                var output = await DownloadAsync(executable, gameApp.ToString(CultureInfo.InvariantCulture), id, token);
                 InstallItem(root, output, id, token);
                 report("Installed Workshop item " + id, (index + 1) * 100 / ids.Length);
             }
@@ -63,12 +71,12 @@ public sealed class WorkshopInstaller(SteamTools tools)
         }
     }
 
-    private static async Task<string> DownloadAsync(string executable, string id, CancellationToken token)
+    private static async Task<string> DownloadAsync(string executable, string appId, string id, CancellationToken token)
     {
         var info = ArkPlatform.Command(executable);
         info.RedirectStandardOutput = true;
         info.RedirectStandardError = true;
-        foreach (var argument in new[] { "+login", "anonymous", "+workshop_download_item", "346110", id,
+        foreach (var argument in new[] { "+login", "anonymous", "+workshop_download_item", appId, id,
                      "validate", "+quit" })
             info.ArgumentList.Add(argument);
         using var process = Process.Start(info) ?? throw new ManagerException("SteamCMD did not start.");
@@ -94,7 +102,7 @@ public sealed class WorkshopInstaller(SteamTools tools)
             throw new ManagerException($"SteamCMD did not download Workshop item {id}. Check Steam availability and access for this item.");
         var directory = Storage.SafePath(match.Groups[1].Value);
         var parent = Path.GetDirectoryName(directory);
-        if (Path.GetFileName(directory) != id || Path.GetFileName(parent) != "346110" ||
+        if (Path.GetFileName(directory) != id || Path.GetFileName(parent) != appId ||
             Path.GetFileName(Path.GetDirectoryName(parent)) != "content")
             throw new ManagerException("SteamCMD returned an unexpected Workshop cache path.");
         return directory;

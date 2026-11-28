@@ -1,0 +1,151 @@
+@using System.Text.Json.Nodes
+@using System.Text.Json
+@inject ServerManager Manager
+@inject ManagerOptions Options
+
+<section class="panel">
+    <div class="panel-heading"><div><h2>TEK Launcher information</h2><p>@Layout</p></div>
+        <button @onclick="CheckLayout">Check native layout</button>
+        <a class="button" href="https://github.com/Nuclearistt/TEKWrapper/releases" target="_blank" rel="noopener noreferrer">Upstream releases</a>
+    </div>
+    <div class="form-stack">
+        <label class="switch"><input type="checkbox" @bind="Enabled" /> Include the information URL when launching</label>
+        <label>External metadata URL<input type="url" @bind="ExternalUrl" maxlength="2048" /></label>
+        <label class="switch"><input type="checkbox" @bind="Publish" disabled="@(string.IsNullOrWhiteSpace(Options.PublicTekInformationBaseUrl))" /> Publish the documented metadata fields</label>
+        @if (Publish) { <a href="@($"/tek-information/{ProfileId:D}.json")" target="_blank" rel="noopener noreferrer">Open published JSON</a> }
+        @if (Sources.Count > 0)
+        {
+            <label>Shared information profile<select @bind="SharedProfile">
+                <option value="">None</option>
+                @foreach (var source in Sources) { <option value="@source.Id">@source.Name</option> }
+            </select></label>
+        }
+        <details>
+            <summary>Visual editor</summary>
+            <div class="settings-grid">
+                @foreach (var key in TekMetadata.TextFields)
+                {
+                    <label>@key <input value="@Field(key)" @onchange="args => SetText(key, args.Value?.ToString())" />
+                        @if (key == "ServerName") { <small>Use an empty name to show the map name. Use Clear to omit the field.</small> }
+                        <button @onclick="() => SetText(key, null)">Clear</button>
+                    </label>
+                }
+            </div>
+            @foreach (var section in TekMetadata.Descriptions)
+            {
+                <h3>@section</h3>
+                <div class="settings-grid">
+                    @foreach (var key in TekMetadata.NumericFields)
+                    {
+                        <label>@key <input type="number" min="0" step="@(key == "MaxDinoLvl" ? "1" : "any")"
+                                            value="@Field(key, section)" @onchange="args => SetDescription(section, key, args.Value?.ToString())" /></label>
+                    }
+                    <label>Other<textarea rows="6" value="@Other(section)" @onchange="args => SetOther(section, args.Value?.ToString())"></textarea></label>
+                </div>
+            }
+        </details>
+        <label>Metadata JSON<textarea class="mono" rows="12" spellcheck="false" @bind="Draft" /></label>
+        <label>Import metadata JSON<InputFile OnChange="Import" accept=".json" /></label>
+        <div class="actions">
+            <button @onclick="Validate">Validate and format</button>
+            <button @onclick="ClearDraft">Clear draft</button>
+            <button class="primary" disabled="@(!CanEdit)" @onclick="Save">Save metadata</button>
+            <a class="button" download="tek-information.json" href="@("data:application/json;charset=utf-8," + Uri.EscapeDataString(Draft))">Export draft</a>
+        </div>
+        @if (Message is not null) { <p role="status">@Message</p> }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid ProfileId { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
+    private static readonly JsonSerializerOptions Display = new() { WriteIndented = true };
+    private IReadOnlyList<ServerProfile> Sources = [];
+    private bool Enabled;
+    private bool Publish;
+    private string ExternalUrl = "";
+    private string SharedProfile = "";
+    private string Draft = "{}";
+    private string? Message;
+    private string? Layout;
+
+    protected override void OnInitialized()
+    {
+        var profile = Manager.Profile(ProfileId);
+        if (profile.TekInformation is { } info)
+        {
+            Enabled = info.Enabled;
+            ExternalUrl = info.InformationUrl ?? "";
+            Publish = info.Publish;
+            SharedProfile = info.SharedProfileId?.ToString() ?? "";
+            Draft = info.Json ?? "{}";
+        }
+        if (profile.ClusterId.Length > 0)
+            Sources = Manager.Profiles().Where(item => item.Id != ProfileId && item.ClusterId == profile.ClusterId &&
+                item.TekInformation is { SharedProfileId: null }).ToArray();
+        CheckLayout();
+    }
+
+    private void CheckLayout() => Guard(() => Layout = Manager.TekNativeLayout(ProfileId));
+    private void ClearDraft() { Draft = "{}"; Message = null; }
+    private void SetOther(string section, string? value) => SetDescription(section, "Other", value);
+    private void Validate() => Guard(() => { Draft = TekMetadata.Parse(Draft).ToJsonString(Display); Message = "Metadata is valid."; });
+    private void Save() => Guard(() =>
+    {
+        if (!CanEdit) return;
+        var profile = Manager.Profile(ProfileId);
+        var data = TekMetadata.Parse(Draft);
+        Manager.Save(profile with { TekInformation = new(Enabled, ExternalUrl.Trim(), Publish, data.ToJsonString(Display),
+            Guid.TryParse(SharedProfile, out var source) ? source : null) });
+        Message = "Metadata saved.";
+    });
+
+    private async Task Import(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            using var reader = new StreamReader(args.File.OpenReadStream(32768));
+            var data = TekMetadata.Parse(await reader.ReadToEndAsync());
+            Draft = data.ToJsonString(Display);
+            Message = "Metadata imported into the draft.";
+        }
+        catch (Exception exception) { Message = ServerManager.Error(exception); }
+    }
+
+    private JsonObject? Parsed()
+    {
+        try { return TekMetadata.Parse(Draft); }
+        catch (ManagerException) { return null; }
+    }
+    private string? Field(string name, string? section = null)
+    {
+        var data = Parsed();
+        return (section is null ? data : data?[section] as JsonObject)?[name]?.ToString();
+    }
+    private string Other(string section) => (Parsed()?[section] as JsonObject)?["Other"] is JsonArray lines
+        ? string.Join("\n", lines.Select(line => line!.GetValue<string>())) : "";
+    private void SetText(string key, string? text) => Guard(() =>
+    {
+        var data = TekMetadata.Parse(Draft);
+        if (text is null || text.Length == 0 && key != "ServerName") data.Remove(key);
+        else data[key] = text;
+        SetDraft(data);
+    });
+    private void SetDescription(string section, string key, string? text) => Guard(() =>
+    {
+        var data = TekMetadata.Parse(Draft);
+        var fields = data[section] as JsonObject ?? new JsonObject();
+        if (string.IsNullOrWhiteSpace(text)) fields.Remove(key);
+        else if (key == "Other") fields[key] = new JsonArray(text.Split('\n').Select(line => JsonValue.Create(line.TrimEnd('\r'))).ToArray());
+        else fields[key] = JsonNode.Parse(text);
+        if (fields.Count == 0) data.Remove(section);
+        else if (!data.ContainsKey(section)) data[section] = fields;
+        SetDraft(data);
+    });
+    private void SetDraft(JsonObject data) { Draft = TekMetadata.Parse(data.ToJsonString()).ToJsonString(Display); Message = null; }
+    private void Guard(Action action)
+    {
+        try { action(); }
+        catch (Exception exception) { Message = ServerManager.Error(exception); }
+    }
+}

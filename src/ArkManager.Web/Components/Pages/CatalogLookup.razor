@@ -10,9 +10,9 @@
         </label>
         @if (Results.Count > 0)
         {
-            <label>Catalog results
+            <label>@PageText["Catalog results"]
                 <select @onchange="args => Choose(args.Value?.ToString())">
-                    <option value="">Select a result</option>
+                    <option value="">@PageText["Select a result"]</option>
                     @foreach (var entry in Results)
                     {
                         <option value="@entry.Identifier">@entry.Name (@entry.Identifier)</option>
@@ -20,13 +20,13 @@
                 </select>
             </label>
         }
-        else if (Query.Length >= 2 && Error is null) { <small>No matching catalog entries.</small> }
+        else if (Query.Length >= 2 && Error is null) { <small>@PageText["No matching catalog entries."]</small> }
         @if (Error is not null) { <p class="notice error" role="alert">@Error</p> }
-        <button @onclick="Close">Close catalog</button>
+        <button @onclick="Close">@PageText["Close catalog"]</button>
     }
     else
     {
-        <button @onclick="() => Open = true">Find in catalog</button>
+        <button @onclick="() => Open = true">@PageText["Find in catalog"]</button>
     }
 }
 

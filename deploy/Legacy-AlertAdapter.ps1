@@ -5,6 +5,8 @@ param(
     [Parameter(Mandatory)][string]$PluginDll,
     [Parameter(Mandatory)][string]$DataDirectory,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$Code,
+    [ValidateSet('en-US','en-AU','de-DE','es-ES','fr-FR','pt-BR','ru-RU','tr-TR','zh-CN')][string]$Language = 'en-US',
+    [switch]$Beta,
     [switch]$Configure
 )
 
@@ -30,6 +32,7 @@ $resolver = [ResolveEventHandler] {
 }
 [AppDomain]::CurrentDomain.add_AssemblyResolve($resolver)
 $plugin = $null
+$dispatchTimer = $null
 $mutex = [Threading.Mutex]::new($false, "Local\ArkManagerLegacyPlugin-$Code")
 $owned = $false
 try {
@@ -37,7 +40,9 @@ try {
     catch [Threading.AbandonedMutexException] { $owned = $true }
     if (!$owned) { throw 'This legacy plug-in adapter is already running.' }
     $contract = [Reflection.Assembly]::LoadFrom((Join-Path $legacyRoot 'ServerManager.Plugin.Common.dll'))
+    $baseInterface = $contract.GetType('ServerManagerTool.Plugin.Common.IPlugin', $true)
     $alertInterface = $contract.GetType('ServerManagerTool.Plugin.Common.IAlertPlugin', $true)
+    $betaInterface = $contract.GetType('ServerManagerTool.Plugin.Common.IBeta', $true)
     $alertType = $contract.GetType('ServerManagerTool.Plugin.Common.AlertType', $true)
     $profilesPath = Join-Path $data 'profiles.json'
     Add-Type -ReferencedAssemblies @($contract.Location, 'System.Web.Extensions.dll') -TypeDefinition @"
@@ -78,35 +83,49 @@ public static class ArkLegacyProfileFeed
     [ArkLegacyProfileFeed]::FilePath = $profilesPath
     $helper = $contract.GetType('ServerManagerTool.Plugin.Common.PluginHelper', $true)
     $instance = $helper.GetProperty('Instance').GetValue($null, $null)
+    $helper.GetProperty('LanguageCode').SetValue($instance, $Language, $null)
     $setCallback = $helper.GetMethod('SetFetchProfileCallback', [Reflection.BindingFlags]'Instance,NonPublic')
     $setCallback.Invoke($instance, @([ArkLegacyProfileFeed]::Callback)) | Out-Null
     $assembly = [Reflection.Assembly]::LoadFrom($dll)
     foreach ($type in $assembly.GetTypes()) {
-        if ($type.IsAbstract -or !$alertInterface.IsAssignableFrom($type) -or !$type.GetConstructor([Type[]]@())) { continue }
+        if ($type.IsAbstract -or !$baseInterface.IsAssignableFrom($type) -or !$type.GetConstructor([Type[]]@())) { continue }
         $candidate = [Activator]::CreateInstance($type)
-        if ($candidate.PluginCode -eq $Code) { $plugin = $candidate; break }
+        if ($baseInterface.GetProperty('PluginCode').GetValue($candidate, $null) -eq $Code) { $plugin = $candidate; break }
         if ($candidate -is [IDisposable]) { $candidate.Dispose() }
     }
-    if ($null -eq $plugin) { throw 'The assembly contains no compatible alert plug-in with this code.' }
-    $plugin.Initialize()
+    if ($null -eq $plugin) { throw 'The assembly contains no compatible ASM plug-in with this code.' }
+    if (!$Configure -and !$baseInterface.GetProperty('Enabled').GetValue($plugin, $null)) {
+        throw 'Enable this plug-in in its configuration before starting the adapter.'
+    }
+    if ($betaInterface.IsInstanceOfType($plugin)) {
+        $betaInterface.GetProperty('BetaEnabled').SetValue($plugin, [bool]$Beta, $null)
+    }
+    $baseInterface.GetMethod('Initialize').Invoke($plugin, $null)
     if ($Configure) {
-        if (!$plugin.HasConfigForm) { throw 'This plug-in does not provide a configuration window.' }
+        if (!$baseInterface.GetProperty('HasConfigForm').GetValue($plugin, $null)) { throw 'This plug-in does not provide a configuration window.' }
         $owner = New-Object Windows.Window
         $owner.ShowInTaskbar = $false
         $owner.Opacity = 0
         $owner.Show()
-        try { $plugin.OpenConfigForm($owner) }
+        try { $baseInterface.GetMethod('OpenConfigForm').Invoke($plugin, @($owner)) }
         finally { $owner.Close() }
         return
     }
-    if (!$plugin.Enabled) { throw 'Enable this plug-in in its configuration before starting the adapter.' }
+    if (!$alertInterface.IsInstanceOfType($plugin)) {
+        [Windows.Threading.Dispatcher]::Run()
+        return
+    }
 
+    $handleAlert = $alertInterface.GetMethod('HandleAlert')
     $alerts = @{
         startup = 'Startup'; shutdown = 'Shutdown'; restart = 'Startup'; backup = 'Backup'
         updateResults = 'UpdateResults'; modUpdateDetected = 'ModUpdateDetected'; announcement = 'ShutdownMessage'
         error = 'Error'; serverStatusChange = 'ServerStatusChange'; onlinePlayerCountChanged = 'OnlinePlayerCountChanged'
     }
-    while ($true) {
+    $dispatchTimer = [Windows.Threading.DispatcherTimer]::new()
+    $dispatchTimer.Interval = [TimeSpan]::FromMilliseconds(700)
+    $dispatchTimer.add_Tick({
+        if (!$baseInterface.GetProperty('Enabled').GetValue($plugin, $null)) { return }
         if (Test-Path -LiteralPath $spool -PathType Container) {
             $files = Get-ChildItem -LiteralPath $spool -Filter '*.json' -File | Sort-Object Name
             foreach ($file in $files) {
@@ -118,7 +137,7 @@ public static class ArkLegacyProfileFeed
                         $kind = [Enum]::Parse($alertType, $alerts[[string]$event.type])
                         $message = if ($null -ne $event.value) { [string]$event.value }
                             elseif ($event.operation) { [string]$event.operation } else { [string]$event.type }
-                        $plugin.HandleAlert($kind, [string]$event.profile, $message)
+                        $handleAlert.Invoke($plugin, @($kind, [string]$event.profile, $message))
                     }
                     Remove-Item -LiteralPath $file.FullName
                 }
@@ -128,10 +147,12 @@ public static class ArkLegacyProfileFeed
                 }
             }
         }
-        Start-Sleep -Milliseconds 700
-    }
+    })
+    $dispatchTimer.Start()
+    [Windows.Threading.Dispatcher]::Run()
 }
 finally {
+    if ($null -ne $dispatchTimer) { $dispatchTimer.Stop() }
     if ($plugin -is [IDisposable]) { $plugin.Dispose() }
     if ($owned) { $mutex.ReleaseMutex() }
     $mutex.Dispose()

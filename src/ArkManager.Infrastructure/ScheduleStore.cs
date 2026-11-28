@@ -18,7 +18,8 @@ public sealed class ScheduleStore(Storage storage, ServerManager manager)
     {
         manager.Profile(profileId);
         if (operation is not (Operation.Backup or Operation.Restart or Operation.Update or Operation.Announce or
-                Operation.Start or Operation.Stop or Operation.InstallMods or Operation.UpdateAndRestart or Operation.BackupAndRestart or Operation.CheckUpdate))
+                Operation.Start or Operation.Stop or Operation.InstallMods or Operation.UpdateAndRestart or Operation.BackupAndRestart or Operation.CheckUpdate or
+                Operation.RestartIfRunning or Operation.StopAndUpdate or Operation.ShutdownUpdateRestart or Operation.BackupLive))
             throw new ManagerException("This operation cannot be scheduled.");
         if (next <= DateTimeOffset.UtcNow.AddSeconds(-30))
             throw new ManagerException("Choose a future start time.");
@@ -45,12 +46,84 @@ public sealed class ScheduleStore(Storage storage, ServerManager manager)
         return task;
     }
 
+    public int ImportLegacy(Guid profileId, IReadOnlyList<LegacySchedule> drafts, DateTimeOffset now, string timeZoneId)
+    {
+        manager.Profile(profileId);
+        var zone = drafts.Any(draft => draft.LocalTime is not null) ? ResolveZone(timeZoneId) : null;
+        var tasks = drafts.Select(draft =>
+        {
+            DateTimeOffset start;
+            if (draft.LocalTime is TimeOnly clock)
+            {
+                if (draft.Operation is not (Operation.Stop or Operation.Restart or Operation.StopAndUpdate or Operation.ShutdownUpdateRestart) ||
+                    draft.IntervalMinutes != 0 || draft.Weekdays is not { Length: >= 1 and <= 7 } days ||
+                    days.Distinct().Count() != days.Length || days.Any(day => !Enum.IsDefined(day)))
+                    throw new ManagerException("Invalid weekly shutdown schedule.");
+                start = NextWeekly(now, days, clock, zone!);
+            }
+            else
+            {
+                if (draft.Operation is not (Operation.BackupLive or Operation.UpdateAndRestart) || draft.Weekdays is not null ||
+                    draft.IntervalMinutes is < 1 or > 525600)
+                    throw new ManagerException("Invalid backup or update schedule.");
+                start = now.AddMinutes(draft.IntervalMinutes);
+            }
+            return new Schedule(Guid.NewGuid(), profileId, draft.Operation, draft.IntervalMinutes, start,
+                Weekdays: draft.Weekdays, LocalTime: draft.LocalTime, TimeZoneId: draft.LocalTime is null ? null : zone!.Id);
+        }).ToArray();
+        lock (gate)
+        {
+            var all = Load();
+            var count = 0;
+            foreach (var task in tasks)
+            {
+                if (all.Any(existing => existing.ProfileId == task.ProfileId && existing.Operation == task.Operation &&
+                    existing.IntervalMinutes == task.IntervalMinutes && existing.TimeZoneId == task.TimeZoneId &&
+                    existing.LocalTime == task.LocalTime && (existing.Weekdays ?? []).Order().SequenceEqual((task.Weekdays ?? []).Order())))
+                    continue;
+                all.Add(task);
+                count++;
+            }
+            if (count != 0)
+                Storage.Save(Location, all);
+            return count;
+        }
+    }
+
     public void Delete(Guid profileId, Guid taskId)
     {
         lock (gate)
         {
             var all = Load();
             all.RemoveAll(task => task.Id == taskId && task.ProfileId == profileId);
+            Storage.Save(Location, all);
+        }
+    }
+
+    public void RequestRun(Guid profileId, Guid taskId, DateTimeOffset now) => Update(profileId, taskId, task =>
+    {
+        if (task.Result == "Running") throw new ManagerException("This schedule is already running.");
+        return task with { RunRequestedAt = task.RunRequestedAt ?? now };
+    });
+
+    public void SetPaused(Guid profileId, Guid taskId, bool paused, DateTimeOffset now) => Update(profileId, taskId, task =>
+    {
+        if (task.IsPaused == paused) return task;
+        var next = !paused && task.NextRun <= now ? NextOccurrence(task, now) : task.NextRun;
+        return task with { IsPaused = paused, NextRun = next };
+    });
+
+    private void Update(Guid profileId, Guid taskId, Func<Schedule, Schedule> update)
+    {
+        lock (gate)
+        {
+            var all = Load();
+            var index = all.FindIndex(task => task.Id == taskId && task.ProfileId == profileId);
+            if (index < 0) throw new ManagerException("Schedule not found for this profile.");
+            var original = all[index];
+            var changed = update(original);
+            if (changed == original) return;
+            all[index] = changed;
             Storage.Save(Location, all);
         }
     }
@@ -64,12 +137,13 @@ public sealed class ScheduleStore(Storage storage, ServerManager manager)
             for (var index = 0; index < all.Count; index++)
             {
                 var task = all[index];
-                if (task.NextRun > now || task.Result == "Running")
+                var dueBySchedule = !task.IsPaused && task.NextRun <= now;
+                if ((!dueBySchedule && task.RunRequestedAt is null) || task.Result == "Running")
                     continue;
-                var next = NextOccurrence(task, now);
                 all[index] = task with
                 {
-                    NextRun = next,
+                    NextRun = dueBySchedule ? NextOccurrence(task, now) : task.NextRun,
+                    RunRequestedAt = null,
                     LastRun = now,
                     Result = "Running"
                 };

@@ -3,7 +3,7 @@
     <CatalogLookup Category="@(ItemCategory ?? CatalogLookup.CategoryFor(FieldName))" Selected="ChooseCatalog" />
     @if (CanExpand && Depth < 6)
     {
-        <button @onclick="Open">Edit nested values</button>
+        <button @onclick="Open">@PageText["Edit nested values"]</button>
     }
     @if (Children is not null)
     {
@@ -15,7 +15,7 @@
                 <div @key="child" class="form-stack">
                     @if (IsTuple)
                     {
-                        <label>Field name<input @bind="child.Name" /></label>
+                        <label>@PageText["Field name"]<input @bind="child.Name" /></label>
                     }
                     <ArkNestedValue Label="@(IsTuple ? child.Name : $"Entry {index + 1}")"
                                     FieldName="@child.Name" ItemCategory="@(IsTuple ? null : ListCategory)"
@@ -25,8 +25,8 @@
             }
             <div class="actions">
                 <button @onclick="Add">Add @(IsTuple ? "field" : "entry")</button>
-                <button @onclick="Apply">Apply nested values</button>
-                <button @onclick="Close">Cancel nested edit</button>
+                <button @onclick="Apply">@PageText["Apply nested values"]</button>
+                <button @onclick="Close">@PageText["Cancel nested edit"]</button>
             </div>
         </fieldset>
     }

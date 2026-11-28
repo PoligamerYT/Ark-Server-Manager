@@ -4,21 +4,22 @@
 
 <section class="panel">
     <div class="panel-heading">
-        <div><h2>@UiText["Public availability"]</h2><p>Look up this query port in the Steam server directory.</p></div>
-        <button @onclick="Check" disabled="@(!Steam.Configured || Busy)">@(Busy ? "Checking…" : UiText["Check public listing"])</button>
+        <div><h2>@UiText["Public availability"]</h2><p>@PageText["Look up this query port in the Steam server directory."]</p></div>
+        <button @onclick="Check" disabled="@(!Steam.Configured || Busy)">@PageText[Busy ? "Checking…" : "Check public listing"]</button>
     </div>
     @if (!Steam.Configured)
     {
-        <p class="muted">Set Manager:PublicGameAddress to enable the Steam directory check.</p>
+        <p class="muted">@PageText["Set Manager:PublicGameAddress to enable the Steam directory check."]</p>
     }
     @if (Message is not null)
     {
-        <p role="status" class="notice @(Error ? "error" : "")">@Message</p>
+        <p role="status" class="notice @(Error ? "error" : "")">@PageText[Message]</p>
     }
 </section>
 
 @code {
     [Parameter, EditorRequired] public int QueryPort { get; set; }
+    [Parameter] public bool SurvivalOfTheFittest { get; set; }
     private readonly CancellationTokenSource Close = new();
     private bool Busy;
     private bool Error;
@@ -32,7 +33,7 @@
         var token = Close.Token;
         try
         {
-            Message = await Steam.IsListedAsync(QueryPort, token) ? "Steam lists this ARK server." :
+            Message = await Steam.IsListedAsync(QueryPort, token, SurvivalOfTheFittest) ? "Steam lists this ARK server." :
                 "Steam has no ARK listing for this address and query port.";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

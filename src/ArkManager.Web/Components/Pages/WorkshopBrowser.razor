@@ -1,0 +1,113 @@
+@using Microsoft.AspNetCore.Components.Forms
+@inject WorkshopCatalog Catalog
+@implements IDisposable
+
+<details class="panel-footer">
+    <summary>@PageText["Browse Workshop"]</summary>
+    <form class="form-stack" @onsubmit="Find" @onsubmit:preventDefault>
+        <label>@PageText["Search Workshop"]<input type="search" maxlength="120" @bind="Query" @bind:event="oninput" /></label>
+        <div class="actions">
+            <button type="submit" disabled="@Working">@PageText["Search Workshop"]</button>
+            <label class="switch"><input type="checkbox" @bind="UseSteam" /> @PageText["Search live Steam"]</label>
+            <label class="switch"><input type="checkbox" @bind="HideActive" /> @PageText["Hide enabled mods"]</label>
+            <a href="@WorkshopCatalog.CommunityUrl(Query, game: GameAppId)" target="_blank" rel="noopener noreferrer">@PageText["Open in Steam"]</a>
+        </div>
+    </form>
+    <label>@PageText["Import desktop Workshop cache"] <InputFile OnChange="Import" accept=".json" disabled="@Working" /></label>
+    @if (Status is not null) { <p role="status">@PageText[Status]</p> }
+    @if (Results is { Items.Count: > 0 })
+    {
+        <ul class="workshop-results">
+            @foreach (var item in Results.Items.Where(item => !HideActive || !InDraft(item.Id)))
+            {
+                <li @key="item.Id">
+                    <a href="@($"https://steamcommunity.com/sharedfiles/filedetails/?id={item.Id}")" target="_blank" rel="noopener noreferrer">@item.Title</a>
+                    <span class="muted">@item.Id</span>
+                    <button disabled="@(!CanEdit || InDraft(item.Id))" @onclick="() => AddItem.InvokeAsync(item.Id)" aria-label="@($"{PageText["Add"]} {item.Title}")">@PageText[InDraft(item.Id) ? "In load order" : "Add"]</button>
+                </li>
+            }
+        </ul>
+        @if (HideActive && Results.Items.All(item => InDraft(item.Id))) { <p>@PageText["No additional mods on this page."]</p> }
+        <div class="actions">
+            <button disabled="@(Working || Page == 1)" @onclick="() => Browse(Page - 1)">@PageText["Previous page"]</button>
+            <span>@PageText.Format("Page {0}", Page)</span>
+            <button disabled="@(Working || Page >= WorkshopCatalog.MaxPage || Page * WorkshopCatalog.PageSize >= Results.Total)" @onclick="() => Browse(Page + 1)">@PageText["Next page"]</button>
+        </div>
+    }
+</details>
+
+@code {
+    [Parameter] public bool CanEdit { get; set; }
+    [Parameter, EditorRequired] public int GameAppId { get; set; }
+    [Parameter] public IReadOnlyList<string> DraftIds { get; set; } = [];
+    [Parameter] public EventCallback<string> AddItem { get; set; }
+
+    private readonly CancellationTokenSource disposal = new();
+    private string Query = "";
+    private string LastQuery = "";
+    private string? Status;
+    private bool UseSteam = true;
+    private bool LastUsedSteam;
+    private bool HideActive = true;
+    private bool Working;
+    private WorkshopPage? Results;
+    private int Page;
+
+    private bool InDraft(string id) => DraftIds.Contains(id, StringComparer.Ordinal);
+
+    private Task Find()
+    {
+        if (Working) return Task.CompletedTask;
+        LastQuery = Query;
+        LastUsedSteam = UseSteam;
+        Results = null;
+        return Browse(1);
+    }
+
+    private async Task Browse(int page)
+    {
+        if (Working) return;
+        Working = true;
+        Status = null;
+        try
+        {
+            Results = await Catalog.SearchAsync(LastQuery, page, LastUsedSteam, disposal.Token, GameAppId);
+            Page = page;
+            if (Results.Items.Count == 0)
+                Status = LastUsedSteam ? "No Workshop items matched." : "No cached items matched. You can import the desktop Workshop cache here.";
+        }
+        catch (Exception exception)
+        {
+            Status = ServerManager.Error(exception);
+        }
+        finally { Working = false; }
+    }
+
+    private async Task Import(InputFileChangeEventArgs args)
+    {
+        if (Working) return;
+        Working = true;
+        Status = null;
+        try
+        {
+            await using var stream = args.File.OpenReadStream(WorkshopCatalog.MaxCacheBytes, disposal.Token);
+            var count = await Catalog.ImportAsync(stream, disposal.Token, GameAppId);
+            UseSteam = false;
+            LastUsedSteam = false;
+            LastQuery = Query = "";
+            Results = await Catalog.SearchAsync("", 1, false, disposal.Token, GameAppId);
+            Page = 1;
+            Status = PageText.Format("Imported {0} Workshop items.", count);
+        }
+        catch (System.Text.Json.JsonException) { Status = "The Workshop cache does not contain valid JSON."; }
+        catch (IOException) { Status = "Could not read the cache. Select a JSON file smaller than 32 MB."; }
+        catch (Exception exception) { Status = ServerManager.Error(exception); }
+        finally { Working = false; }
+    }
+
+    public void Dispose()
+    {
+        disposal.Cancel();
+        disposal.Dispose();
+    }
+}

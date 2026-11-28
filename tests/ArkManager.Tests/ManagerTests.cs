@@ -193,6 +193,13 @@ public sealed class ManagerTests : IDisposable
         Assert.Equal("legacy", File.ReadAllText(world));
         Assert.Equal("preserve settings", File.ReadAllText(Path.Combine(config, "Game.ini")));
         Assert.False(File.Exists(player));
+        Assert.Throws<ManagerException>(() => manager.DeleteBackup(profile.Id, "TheIsland.ark", snapshot: true));
+        Assert.Throws<ManagerException>(() => manager.DeleteBackup(profile.Id, "../" + backupName));
+        manager.DeleteBackup(profile.Id, "TheIsland_01.ark", snapshot: true);
+        manager.DeleteBackup(profile.Id, backupName);
+        Assert.DoesNotContain(manager.WorldSnapshots(profile.Id), snapshot => snapshot.Name == "TheIsland_01.ark");
+        Assert.Empty(manager.Backups(profile.Id));
+        Assert.Equal("legacy", File.ReadAllText(world));
     }
 
     [Fact]
@@ -310,6 +317,73 @@ public sealed class ManagerTests : IDisposable
     }
 
     [Fact]
+    public void LegacySchedulesImportDistinctJobsAndKeepTheirLocalTime()
+    {
+        var (manager, storage) = Create();
+        var id = manager.Save(new()).Id;
+        var store = new ScheduleStore(storage, manager);
+        var now = new DateTimeOffset(2030, 1, 7, 9, 0, 0, TimeSpan.Zero);
+        var drafts = LegacySchedules.Read("""
+            { "ProfileName": "Legacy", "EnableAutoBackup": true, "EnableAutoUpdate": true,
+              "EnableAutoShutdown1": true, "AutoShutdownTime1": "08:30", "ShutdownDaysOfTheWeek1": 34,
+              "RestartAfterShutdown1": false, "UpdateAfterShutdown1": true }
+            """, 120, 240);
+
+        Assert.Equal(3, store.ImportLegacy(id, drafts, now, "UTC"));
+        Assert.Equal(0, store.ImportLegacy(id, drafts, now.AddMinutes(1), "UTC"));
+        Assert.Throws<ManagerException>(() => store.ImportLegacy(id, [new(Operation.Stop, 0, new TimeOnly(8, 30), [])], now, "UTC"));
+        var jobs = store.List(id);
+        Assert.Equal(now.AddMinutes(120), jobs.Single(job => job.Operation == Operation.BackupLive).NextRun);
+        Assert.Equal(now.AddMinutes(240), jobs.Single(job => job.Operation == Operation.UpdateAndRestart).NextRun);
+        var shutdown = jobs.Single(job => job.Operation == Operation.StopAndUpdate);
+        Assert.Equal(new[] { DayOfWeek.Monday, DayOfWeek.Friday }, shutdown.Weekdays);
+        Assert.Equal(new DateTimeOffset(2030, 1, 11, 8, 30, 0, TimeSpan.Zero), shutdown.NextRun);
+    }
+
+    [Fact]
+    public void PausedScheduleAllowsOneManualRunAndResumesOnItsOriginalInterval()
+    {
+        var (manager, storage) = Create();
+        var profile = manager.Save(new());
+        var store = new ScheduleStore(storage, manager);
+        var now = DateTimeOffset.UtcNow;
+        var task = store.Create(profile.Id, Operation.Backup, 10, now.AddMinutes(1), null);
+        store.SetPaused(profile.Id, task.Id, true, now);
+        Assert.Empty(store.ClaimDue(now.AddMinutes(5)));
+        store.RequestRun(profile.Id, task.Id, now.AddMinutes(5));
+        store.RequestRun(profile.Id, task.Id, now.AddMinutes(6));
+        var reloaded = new ScheduleStore(storage, manager);
+        Assert.Equal(now.AddMinutes(5), Assert.Single(reloaded.ClaimDue(now.AddMinutes(6))).RunRequestedAt);
+        Assert.Empty(reloaded.ClaimDue(now.AddMinutes(7)));
+        reloaded.Complete(task.Id, "Completed");
+        reloaded.SetPaused(profile.Id, task.Id, false, now.AddMinutes(7));
+        var resumed = Assert.Single(reloaded.List(profile.Id));
+        Assert.Equal(task.NextRun.AddMinutes(10), resumed.NextRun);
+        Assert.False(resumed.IsPaused);
+        Assert.Null(resumed.RunRequestedAt);
+        Assert.Single(resumed.History!);
+    }
+
+    [Fact]
+    public void LaunchPreviewIncludesImportedImprintLimitAndGameIniClamps()
+    {
+        var (manager, _) = Create();
+        var profile = manager.Import(Guid.NewGuid(), """
+            { "ProfileName": "Imported", "Imprintlimit": { "HasValue": true, "Value": 101 } }
+            """, "");
+        Assert.Equal(101, profile.ImprintLimit);
+        Assert.Contains("-imprintlimit=101", manager.Preview(profile.Id).Arguments);
+        Assert.DoesNotContain("ClampItemStats", manager.Preview(profile.Id).Arguments[0]);
+        manager.SaveConfig(profile.Id, "Game", manager.ReadConfig(profile.Id, "Game") with
+        {
+            Text = "[/Script/ShooterGame.ShooterGameMode]\nItemStatClamps[0]=0\n"
+        });
+        Assert.Contains("?ClampItemStats=True", manager.Preview(profile.Id).Arguments[0]);
+        manager.Save(profile with { TravelOptions = "ClampItemStats=False" });
+        Assert.Contains("?ClampItemStats=False", manager.Preview(profile.Id).Arguments[0]);
+    }
+
+    [Fact]
     public void WeeklyScheduleSkipsTheInvalidSpringForwardTime()
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
@@ -328,7 +402,7 @@ public sealed class ManagerTests : IDisposable
         var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
 
-        var (manager, _) = Create();
+        var (manager, _) = Create(liveSaveDelay: 0);
         var profile = manager.Save(new ServerProfile { RconPort = port, Priority = ServerPriority.BelowNormal });
         var executable = new ArkPlatform().ServerExecutable(profile.Directory);
         var binaryDirectory = Path.GetDirectoryName(executable)!;
@@ -356,6 +430,11 @@ public sealed class ManagerTests : IDisposable
                 await Task.Delay(100, token);
             Assert.Equal("No Players Connected", await manager.ConsoleAsync(profile.Id, "ListPlayers", token));
             await Assert.ThrowsAsync<ManagerException>(() => manager.RunAsync(profile.Id, Operation.Backup, null, token));
+            await manager.RunAsync(profile.Id, Operation.BackupLive, null, token);
+            Assert.Equal(status.Pid, manager.Status(profile.Id).Pid);
+            var backup = Assert.Single(manager.Backups(profile.Id));
+            using (var archive = ZipFile.OpenRead(manager.BackupArchive(profile.Id, backup.Name)))
+                Assert.NotNull(archive.GetEntry("TheIsland.ark"));
             await manager.RunAsync(profile.Id, Operation.Stop, null, token);
             Assert.Null(manager.Status(profile.Id).Pid);
             var saved = Path.Combine(profile.Directory, "ShooterGame", "Saved");
@@ -381,6 +460,74 @@ public sealed class ManagerTests : IDisposable
         Assert.Contains("TheIsland?listen?Port=7777?QueryPort=27015?MaxPlayers=70", command.ArgumentList);
         Assert.Contains("-ClusterDirOverride=" + directory, command.ArgumentList);
         Assert.Contains("-NoBattlEye", command.ArgumentList);
+    }
+
+    [Fact]
+    public void SurvivalOfTheFittestImportUsesItsOwnManifestAndLaunchSettings()
+    {
+        var (manager, _) = Create();
+        var profile = manager.Import(Guid.NewGuid(), """
+            { "ProfileName": "SOTF", "SOTF_Enabled": true, "SOTF_EvoEventInterval": 2.5,
+              "SOTF_RingStartTime": 1500, "SOTF_GamePlayLogging": true }
+            """, "");
+        Assert.True(profile.SurvivalOfTheFittest);
+        Assert.Equal(407530, profile.GameAppId);
+        Assert.Equal(445400, profile.DedicatedAppId);
+        var args = manager.Preview(profile.Id).Arguments;
+        Assert.Contains("?EvoEventInterval=2.5", args[0]);
+        Assert.Contains("?RingStartTime=1500", args[0]);
+        Assert.Contains("-gameplaylogging", args);
+        var manifests = Path.Combine(profile.Directory, "steamapps");
+        Directory.CreateDirectory(manifests);
+        File.WriteAllText(Path.Combine(manifests, "appmanifest_445400.acf"), "\"buildid\" \"123456\"");
+        Assert.Equal("123456", manager.Inspect(profile.Id).BuildId);
+        Assert.Null(SteamInstaller.BuildId(profile.Directory));
+        Assert.Throws<ManagerException>(() => manager.Save(profile with { SurvivalOfTheFittest = false }));
+    }
+
+    [Fact]
+    public async Task ProfileDuplicationAndModRemovalPreserveInstallations()
+    {
+        var (manager, _) = Create();
+        var original = manager.Save(new() { Name = "Source", AutoStart = true });
+        var config = manager.ReadConfig(original.Id, "GameUserSettings");
+        manager.SaveConfig(original.Id, "GameUserSettings", config with { Text = "[ServerSettings]\nActiveMods=123,124\nServerAdminPassword=private\n" });
+        var duplicate = manager.Duplicate(original.Id, "Copy");
+        Assert.NotEqual(original.Directory, duplicate.Directory);
+        Assert.False(duplicate.AutoStart);
+        Assert.Null(IniDocument.Get(manager.ReadConfig(duplicate.Id, "GameUserSettings").Text, "ServerSettings", "ServerAdminPassword"));
+        var installed = Path.Combine(original.Directory, "ShooterGame", "Content", "Mods", "123");
+        Directory.CreateDirectory(installed);
+        File.WriteAllText(installed + ".mod", "fixture");
+        await manager.RunAsync(original.Id, Operation.RemoveMod, "123", CancellationToken.None);
+        Assert.False(Directory.Exists(installed));
+        Assert.False(File.Exists(installed + ".mod"));
+        Assert.Single(Directory.GetDirectories(Path.Combine(original.Directory, "manager-removed-mods")));
+        Assert.Equal("124", IniDocument.Get(manager.ReadConfig(original.Id, "GameUserSettings").Text, "ServerSettings", "ActiveMods"));
+        Assert.Equal("123,124", IniDocument.Get(manager.ReadConfig(duplicate.Id, "GameUserSettings").Text, "ServerSettings", "ActiveMods"));
+    }
+
+    [Fact]
+    public async Task WorkshopCacheKeepsEditionsSeparate()
+    {
+        var (_, storage) = Create();
+        var catalog = new WorkshopCatalog(storage);
+        const string input = """
+            { "publishedfiledetails": [
+                { "publishedfileid": "10001", "consumer_appid": "346110", "title": "Evolved Item" },
+                { "publishedfileid": "10002", "consumer_appid": 407530, "title": "Fittest Item" }
+            ] }
+            """;
+        using var evolved = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(input));
+        using var fittest = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(input));
+        Assert.Equal(1, await catalog.ImportAsync(evolved, CancellationToken.None));
+        Assert.Equal(1, await catalog.ImportAsync(fittest, CancellationToken.None, ServerProfile.SurvivalOfTheFittestApp));
+        var reloaded = new WorkshopCatalog(storage);
+        var usualPage = await reloaded.SearchAsync("Item", 1, false, CancellationToken.None);
+        var fittestPage = await reloaded.SearchAsync("Item", 1, false, CancellationToken.None, ServerProfile.SurvivalOfTheFittestApp);
+        Assert.Equal("10001", Assert.Single(usualPage.Items).Id);
+        Assert.Equal("10002", Assert.Single(fittestPage.Items).Id);
+        Assert.Contains("appid=407530", WorkshopCatalog.CommunityUrl("Item", game: ServerProfile.SurvivalOfTheFittestApp));
     }
 
     [Fact]
@@ -449,9 +596,44 @@ public sealed class ManagerTests : IDisposable
         Assert.Equal(16, fresh.ExperienceCap(creature: false));
     }
 
-    private (ServerManager Manager, Storage Storage) Create(string[]? executables = null)
+    [Fact]
+    public void LegacyLaunchOptionsMigrateAndCannotReplaceManagedPorts()
     {
-        var options = new ManagerOptions { DataPath = directory, AllowedServerExecutables = executables ?? [] };
+        var (manager, _) = Create();
+        var profile = manager.Import(Guid.NewGuid(), """
+            {
+              "ProfileName":"Launch fixture",
+              "ServerMap":"TheIsland",
+              "EnableAutoStart":true,
+              "AutoRestartIfShutdown":true,
+              "EnableServerAutoForceRespawnWildDinosInterval":true,
+              "ServerAutoForceRespawnWildDinosInterval":7200,
+              "AllowCrateSpawnsOnTopOfStructures":true,
+              "SOTF_Enabled":true,
+              "SOTF_EvoEventInterval":200,
+              "SOTF_NoEvents":true,
+              "NewYear1UTC":{"HasValue":true,"Value":"2027-01-01T00:00:00Z"},
+              "AdditionalArgs":"?Port=9?ClampItemStats=true"
+            }
+            """, "");
+        var arguments = manager.Preview(profile.Id).Arguments;
+        Assert.True(profile.AutoStart);
+        Assert.True(profile.Recover);
+        Assert.Contains("-noevents", arguments);
+        Assert.Contains("?ServerAutoForceRespawnWildDinosInterval=7200", arguments[0]);
+        Assert.Contains("?AllowCrateSpawnsOnTopOfStructures=True", arguments[0]);
+        Assert.Contains("?EvoEventInterval=200", arguments[0]);
+        Assert.Contains("?ClampItemStats=True", arguments[0]);
+        Assert.Contains("?NewYear1UTC=1798761600", arguments[0]);
+        Assert.Contains("?Port=7777", arguments[0]);
+        Assert.DoesNotContain("?Port=9", arguments[0]);
+        Assert.Throws<ManagerException>(() => manager.Save(profile with { TravelOptions = "Port=9" }));
+        Assert.Throws<ManagerException>(() => manager.Save(profile with { TravelOptions = "ClampItemStats=true?Port=9" }));
+    }
+
+    private (ServerManager Manager, Storage Storage) Create(string[]? executables = null, int liveSaveDelay = 60)
+    {
+        var options = new ManagerOptions { DataPath = directory, AllowedServerExecutables = executables ?? [], LiveBackupSaveDelaySeconds = liveSaveDelay };
         var storage = new Storage(options);
         var platform = new ArkPlatform();
         var tools = new SteamTools(options, platform, storage);

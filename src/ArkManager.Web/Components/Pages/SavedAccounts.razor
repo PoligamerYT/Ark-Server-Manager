@@ -4,18 +4,18 @@
 
 <section class="panel">
     <div class="panel-heading">
-        <div><h2>@Language["Saved players and tribes"]</h2><p>Browse the character and tribe saves for this profile.</p></div>
+        <div><h2>@Language["Saved players and tribes"]</h2><p>@PageText["Browse the character and tribe saves for this profile."]</p></div>
         <button @onclick="Load" disabled="@Loading">@Language["Refresh saves"]</button>
     </div>
-    @if (Loading) { <p role="status">Reading save files…</p> }
-    @if (Error is not null) { <p class="notice error" role="alert">@Error</p> }
+    @if (Loading) { <p role="status">@PageText["Reading save files…"]</p> }
+    @if (Error is not null) { <p class="notice error" role="alert">@PageText[Error]</p> }
     @if (Index is not null)
     {
         @if (Index.Unreadable > 0) { <p class="muted">@Index.Unreadable save files could not be read.</p> }
-        @if (Index.Truncated) { <p class="muted">Showing the 1,000 most recently updated save files.</p> }
-        <label>Find player or tribe<input type="search" @bind="Filter" @bind:event="oninput" /></label>
+        @if (Index.Truncated) { <p class="muted">@PageText["Showing the 1,000 most recently updated save files."]</p> }
+        <label>@PageText["Find player or tribe"]<input type="search" @bind="Filter" @bind:event="oninput" /></label>
         <div class="table-wrap"><table>
-            <thead><tr><th>Account ID</th><th>Player</th><th>Character</th><th>Level</th><th>Tribe</th><th>Updated</th></tr></thead>
+            <thead><tr><th>@PageText["Account ID"]</th><th>@PageText["Player"]</th><th>@PageText["Character"]</th><th>@PageText["Level"]</th><th>@PageText["Tribe"]</th><th>@PageText["Updated"]</th></tr></thead>
             <tbody>
                 @foreach (var player in Index.Players.Where(Matches))
                 {
@@ -25,9 +25,9 @@
                 }
             </tbody>
         </table></div>
-        <h3>Tribes</h3>
+        <h3>@PageText["Tribes"]</h3>
         <div class="table-wrap"><table>
-            <thead><tr><th>ID</th><th>@UiText["Name"]</th><th>Owner character ID</th><th>Saved players</th><th>Updated</th></tr></thead>
+            <thead><tr><th>ID</th><th>@UiText["Name"]</th><th>@PageText["Owner character ID"]</th><th>@PageText["Saved players"]</th><th>@PageText["Updated"]</th></tr></thead>
             <tbody>
                 @foreach (var tribe in Index.Tribes.Where(tribe => Contains(tribe.Name) || Contains(tribe.FilenameId)))
                 {
@@ -37,7 +37,7 @@
                 }
             </tbody>
         </table></div>
-        @if (Index.Players.Count == 0 && Index.Tribes.Count == 0) { <p class="empty">No player or tribe saves were found.</p> }
+        @if (Index.Players.Count == 0 && Index.Tribes.Count == 0) { <p class="empty">@PageText["No player or tribe saves were found."]</p> }
     }
 </section>
 

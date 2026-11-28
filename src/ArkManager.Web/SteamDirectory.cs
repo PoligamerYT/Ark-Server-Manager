@@ -9,7 +9,7 @@ public sealed class SteamDirectory(ManagerOptions options, HttpClient client)
 {
     public bool Configured => !string.IsNullOrWhiteSpace(options.PublicGameAddress);
 
-    public async Task<bool> IsListedAsync(int queryPort, CancellationToken token)
+    public async Task<bool> IsListedAsync(int queryPort, CancellationToken token, bool survivalOfTheFittest = false)
     {
         if (!IPAddress.TryParse(options.PublicGameAddress, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork ||
             IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any))
@@ -32,6 +32,8 @@ public sealed class SteamDirectory(ManagerOptions options, HttpClient client)
             entry.TryGetProperty("addr", out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { } endpointText &&
             IPEndPoint.TryParse(endpointText, out var listed) && listed.Equals(endpoint) &&
             entry.TryGetProperty("appid", out var app) && app.ValueKind == JsonValueKind.Number &&
-            app.TryGetInt32(out var appId) && appId is 346110 or 376030);
+            app.TryGetInt32(out var appId) && (survivalOfTheFittest
+                ? appId is ServerProfile.SurvivalOfTheFittestApp or ServerProfile.SurvivalOfTheFittestServerApp
+                : appId is ServerProfile.SurvivalEvolvedApp or ServerProfile.SurvivalEvolvedServerApp));
     }
 }

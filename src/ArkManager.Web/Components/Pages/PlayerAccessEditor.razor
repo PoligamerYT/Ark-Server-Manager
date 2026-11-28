@@ -3,25 +3,26 @@
 @inject ServerManager Manager
 
 <section class="panel form-stack">
-    <div class="panel-heading"><div><h2>@Language["Player access lists"]</h2><p>Enter one 17-digit Steam account ID per line.</p></div></div>
-    <div class="form-stack"><label for="player-access-kind">Access list</label>
+    <div class="panel-heading"><div><h2>@Language["Player access lists"]</h2><p>@PageText["Enter one 17-digit Steam account ID per line."]</p></div></div>
+    <div class="form-stack"><label for="player-access-kind">@PageText["Access list"]</label>
         <select id="player-access-kind" @bind="Kind" @bind:after="Load">
-            <option value="administrators">Administrators</option>
-            <option value="exclusive">Exclusive join</option>
-            <option value="reserved">Reserved slots</option>
+            <option value="administrators">@PageText["Administrators"]</option>
+            <option value="exclusive">@PageText["Exclusive join"]</option>
+            <option value="reserved">@PageText["Reserved slots"]</option>
         </select>
     </div>
     @if (Kind == "exclusive")
     {
-        <p class="muted">Enable the exclusive join flag under Administration to use this list.</p>
+        <p class="muted">@PageText["Enable the exclusive join flag under Administration to use this list."]</p>
     }
-    <label>Steam account IDs<textarea class="mono" spellcheck="false" rows="6" disabled="@(!CanEdit)" @bind="Draft" @bind:event="oninput"></textarea></label>
+    <label>@PageText["Steam account IDs"]<textarea class="mono" spellcheck="false" rows="6" disabled="@(!CanEdit)" @bind="Draft" @bind:event="oninput"></textarea></label>
+    <label>@PageText["Import access entries from an ASM profile"] <InputFile OnChange="ImportLegacy" accept=".profile,.json" disabled="@(!CanEdit || Original is null)" /></label>
     <div class="actions">
-        <button @onclick="Load">Reload access list</button>
+        <button @onclick="Load">@PageText["Reload access list"]</button>
         <button class="primary" disabled="@(!CanEdit || Original is null || Original.Text == Draft)" @onclick="Save">@UiText["Save access list"]</button>
     </div>
-    @if (!CanEdit) { <p class="muted">Stop the server before editing access lists.</p> }
-    @if (Message is not null) { <p role="status" class="notice @(IsError ? "error" : "")">@Message</p> }
+    @if (!CanEdit) { <p class="muted">@PageText["Stop the server before editing access lists."]</p> }
+    @if (Message is not null) { <p role="status" class="notice @(IsError ? "error" : "")">@PageText[Message]</p> }
 </section>
 
 @code {
@@ -44,6 +45,55 @@
         {
             Original = Manager.ReadPlayerAccess(ProfileId, Kind);
             Draft = Original.Text;
+        }
+        catch (Exception exception) { ShowError(exception); }
+    }
+
+    private async Task ImportLegacy(InputFileChangeEventArgs args)
+    {
+        var kind = Kind;
+        try
+        {
+            using var stream = args.File.OpenReadStream(2_000_000);
+            using var document = await System.Text.Json.JsonDocument.ParseAsync(stream,
+                new System.Text.Json.JsonDocumentOptions { AllowTrailingCommas = true });
+            if (!CanEdit || kind != Kind || Original is null)
+                return;
+            var profile = document.RootElement;
+            var property = kind switch
+            {
+                "administrators" => "ServerFilesAdmins",
+                "exclusive" => "ServerFilesExclusive",
+                _ => "ServerFilesWhitelisted"
+            };
+            if (profile.ValueKind != System.Text.Json.JsonValueKind.Object || !profile.TryGetProperty("ProfileName", out _))
+                throw new ManagerException("Select an ASM JSON .profile file.");
+            if (!profile.TryGetProperty(property, out var entries) || entries.ValueKind != System.Text.Json.JsonValueKind.Array)
+            {
+                Message = "This profile has no entries for the selected access list.";
+                IsError = false;
+                return;
+            }
+            var ids = entries.EnumerateArray().Select(entry =>
+                entry.ValueKind == System.Text.Json.JsonValueKind.Object && entry.TryGetProperty("PlayerId", out var id)
+                    ? id.ToString() : entry.ValueKind == System.Text.Json.JsonValueKind.String ? entry.GetString() : null)
+                .OfType<string>().Where(id => id.Length == 17 && id.All(char.IsAsciiDigit)).Distinct().ToArray();
+            if (ids.Length == 0)
+            {
+                Message = "This profile has no valid Steam account IDs for the selected list.";
+                IsError = false;
+                return;
+            }
+            var existing = Draft.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var merged = existing.Concat(ids).Distinct().ToArray();
+            Draft = string.Join(Environment.NewLine, merged);
+            Message = $"Added {merged.Length - existing.Distinct().Count()} account IDs to the draft. Save to apply them.";
+            IsError = false;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            Message = "The selected file does not contain valid ASM JSON.";
+            IsError = true;
         }
         catch (Exception exception) { ShowError(exception); }
     }

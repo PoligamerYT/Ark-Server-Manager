@@ -37,6 +37,7 @@
             @if (Profiles.Count == 0) { <p class="rail-empty">@Language["No profiles yet"]</p> }
         </div>
         <button class="import-link" @onclick="OpenImport"><span class="rail-symbol" aria-hidden="true">↓</span> @Language["Import server"]</button>
+        <button class="import-link" @onclick="OpenMonitor"><span class="rail-symbol" aria-hidden="true">▤</span> @Language["Server monitor"]</button>
         <div class="rail-bottom">
             <button class="import-link" @onclick="OpenSettings"><span class="rail-symbol" aria-hidden="true">⚙</span> @Language["Manager settings"]</button>
             <div class="connection"><span class="dot online"></span><div>@Language["Manager connected"]<small>@(OperatingSystem.IsWindows() ? "Windows" : "Linux") host</small></div></div>
@@ -45,7 +46,7 @@
 
     <main class="main">
         <header class="topbar">
-            <span class="breadcrumb">@Language["Workspace"] <span aria-hidden="true">/</span> @Language[Tab == "Manager settings" ? Tab : "Servers"]</span>
+            <span class="breadcrumb">@Language["Workspace"] <span aria-hidden="true">/</span> @Language[Tab is "Manager settings" or "Server monitor" ? Tab : "Servers"]</span>
             <div class="actions">
                 <button class="icon-button" title="@Language["Switch theme"]" aria-label="@Language["Switch theme"]" @onclick="ToggleTheme"><span aria-hidden="true">◐</span></button>
                 <form method="post" action="/logout"><AntiforgeryToken /><button type="submit">@Language["Sign out"]</button></form>
@@ -55,93 +56,101 @@
         <div class="content">
             @if (Message.Length > 0)
             {
-                <div class="notice @(IsError ? "error" : "")" role="status">@Message <button class="text-button" aria-label="Dismiss message" @onclick="() => Message = string.Empty">×</button></div>
+                <div class="notice @(IsError ? "error" : "")" role="status">@PageText[Message] <button class="text-button" aria-label="@PageText["Dismiss message"]" @onclick="() => Message = string.Empty">×</button></div>
             }
 
             @if (Tab == "Manager settings")
             {
-                <div class="page-title"><h1>@Language["Manager settings"]</h1><p>Host paths and access settings.</p></div>
+                <div class="page-title"><h1>@Language["Manager settings"]</h1><p>@PageText["Host paths and access settings."]</p></div>
                 <section class="panel">
                     <LanguagePicker />
                     <dl class="info-list">
                         <dt>@Language["Application data"]</dt><dd>@System.IO.Path.GetFullPath(Options.DataPath)</dd>
                         <dt>@Language["Server roots"]</dt><dd>@(Options.ServerRoots.Length == 0 ? System.IO.Path.GetFullPath(System.IO.Path.Combine(Options.DataPath, "servers")) : string.Join(", ", Options.ServerRoots))</dd>
-                        <dt>SteamCMD</dt><dd>@(Steam.Detected() ?? "Unavailable")</dd>
+                        <dt>SteamCMD</dt><dd>@(Steam.Detected() ?? PageText["Unavailable"])</dd>
                         <dt>@Language["Backup destination"]</dt><dd>@(Options.BackupPath ?? System.IO.Path.Combine(Options.DataPath, "backups"))</dd>
                         <dt>@Language["Cluster storage"]</dt><dd>@(Options.ClusterPath ?? System.IO.Path.Combine(Options.DataPath, "clusters"))</dd>
-                        <dt>@Language["Game data library"]</dt><dd>@(Options.GameDataPath ?? "Unavailable")</dd>
-                        <dt>@Language["Discord notifications"]</dt><dd>@(string.IsNullOrWhiteSpace(Options.DiscordWebhookUrl) ? "Disabled" : "Configured")</dd>
-                        <dt>@Language["Email notifications"]</dt><dd>@(string.IsNullOrWhiteSpace(Options.Smtp.Host) ? "Disabled" : "Configured")</dd>
-                        <dt>@Language["Access"]</dt><dd>@(Options.AllowRemote ? "HTTPS" : "Local host")</dd>
+                        <dt>@Language["Game data library"]</dt><dd>@(Options.GameDataPath ?? PageText["Unavailable"])</dd>
+                        <dt>@Language["Discord notifications"]</dt><dd>@PageText[string.IsNullOrWhiteSpace(Options.DiscordWebhookUrl) ? "Disabled" : "Configured"]</dd>
+                        <dt>@Language["Email notifications"]</dt><dd>@PageText[string.IsNullOrWhiteSpace(Options.Smtp.Host) ? "Disabled" : "Configured"]</dd>
+                        <dt>@Language["Access"]</dt><dd>@PageText[Options.AllowRemote ? "HTTPS" : "Local host"]</dd>
                     </dl>
                     <div class="actions">
-                        <button disabled="@(SteamSetup || Steam.Detected() is not null)" @onclick="InstallSteam">@(SteamSetup ? "Installing SteamCMD…" : "Install SteamCMD")</button>
-                        <a class="button" href="/account" data-enhance-nav="false">Change administrator password</a>
+                        <button disabled="@(SteamSetup || Steam.Detected() is not null)" @onclick="InstallSteam">@PageText[SteamSetup ? "Installing SteamCMD…" : "Install SteamCMD"]</button>
+                        <a class="button" href="/account" data-enhance-nav="false">@PageText["Change administrator password"]</a>
                     </div>
-                    <p class="muted">Set host paths and remote access in appsettings.json or the Manager environment variables.</p>
+                    <p class="muted">@PageText["Set host paths and remote access in appsettings.json or the Manager environment variables."]</p>
                 </section>
                 <ManagerUpdatePanel />
                 <PluginPanel />
             }
+            else if (Tab == "Server monitor")
+            {
+                <ServerMonitor OnOpen="Select" />
+            }
             else if (Importing)
             {
-                <div class="page-title"><h1>Import server</h1><p>Reuse an existing ARK: Survival Evolved installation.</p></div>
+                <div class="page-title"><h1>@PageText["Import server"]</h1><p>@PageText["Reuse an existing ARK dedicated server installation."]</p></div>
                 <section class="panel form-stack">
-                    <label>Import source
-                        <select @bind="ImportSource"><option value="profile">ASM or Web profile</option><option value="installation">Existing installation</option></select>
+                    <label>@PageText["Import source"]
+                        <select @bind="ImportSource"><option value="profile">@PageText["ASM or Web profile"]</option><option value="installation">@PageText["Existing installation"]</option></select>
                     </label>
                     @if (ImportSource == "profile")
                     {
-                        <label>Profile file <InputFile OnChange="ReadImport" accept=".profile,.json" /></label>
-                        <label>Installation directory override<input @bind="ImportDirectory" placeholder="Leave empty to use the path in the profile" /></label>
+                        <label>@PageText["Profile file"] <InputFile OnChange="ReadImport" accept=".profile,.json" /></label>
+                        <label>@PageText["Installation directory override"]<input @bind="ImportDirectory" placeholder="@PageText["Leave empty to use the path in the profile"]" /></label>
+                        @if (IsDesktopProfile)
+                        {
+                            <label class="switch"><input type="checkbox" @bind="ReviewImportedSettings" /> @PageText["Preview settings for all three INI files"]</label>
+                        }
                     }
                     else
                     {
-                        <label>@UiText["Installation directory"]<input @bind="ImportDirectory" placeholder="Absolute directory on this host" /></label>
-                        <label>@Language["Profile name"]<input @bind="ImportName" placeholder="Use the existing session name" /></label>
-                        <label>Map<input @bind="ImportMap" placeholder="Detect from the current save" /></label>
+                        <label>@UiText["Installation directory"]<input @bind="ImportDirectory" placeholder="@PageText["Absolute directory on this host"]" /></label>
+                        <label>@Language["Profile name"]<input @bind="ImportName" placeholder="@PageText["Use the existing session name"]" /></label>
+                        <label>@PageText["Map"]<input @bind="ImportMap" placeholder="@PageText["Detect from the current save"]" /></label>
                     }
-                    <p class="muted">The installation directory must sit inside a configured server root on this host. Import uses the existing INI and save files in place.</p>
-                    <div class="actions"><button @onclick="Cancel">@Language["Cancel"]</button><button class="primary" disabled="@(ImportSource == "profile" ? ImportJson is null : string.IsNullOrWhiteSpace(ImportDirectory))" @onclick="Import">Import</button></div>
+                    <p class="muted">@PageText["The installation directory must sit inside a configured server root on this host. Import uses the existing INI and save files in place."]</p>
+                    <div class="actions"><button @onclick="Cancel">@Language["Cancel"]</button><button class="primary" disabled="@(ImportSource == "profile" ? ImportJson is null : string.IsNullOrWhiteSpace(ImportDirectory))" @onclick="Import">@PageText["Import"]</button></div>
                 </section>
             }
             else if (Selected is null && Draft is null)
             {
-                <div class="page-title"><h1>Server workspace</h1><p>Manage ARK: Survival Evolved dedicated servers from this host.</p></div>
+                <div class="page-title"><h1>@PageText["Server workspace"]</h1><p>@PageText["Manage ARK: Survival Evolved dedicated servers from this host."]</p></div>
                 <div class="overview-grid">
-                    <div class="metric"><span>Server profiles</span><strong>@Profiles.Count</strong></div>
-                    <div class="metric"><span>Host platform</span><strong>@(OperatingSystem.IsWindows() ? "Windows" : "Linux")</strong></div>
+                    <div class="metric"><span>@PageText["Server profiles"]</span><strong>@Profiles.Count</strong></div>
+                    <div class="metric"><span>@PageText["Host platform"]</span><strong>@(OperatingSystem.IsWindows() ? "Windows" : "Linux")</strong></div>
                 </div>
                 <section class="panel welcome">
                     <div class="empty-icon" aria-hidden="true">▤</div>
-                    <h2>Add a server profile</h2>
-                    <p>Create a profile to install a dedicated server, or import a profile to manage an existing installation.</p>
-                    <div class="actions"><button class="primary" @onclick="NewProfile">+ New profile</button><button @onclick="OpenImport">Import server</button></div>
+                    <h2>@PageText["Add a server profile"]</h2>
+                    <p>@PageText["Create a profile to install a dedicated server, or import a profile to manage an existing installation."]</p>
+                    <div class="actions"><button class="primary" @onclick="NewProfile">+ New profile</button><button @onclick="OpenImport">@PageText["Import server"]</button></div>
                 </section>
             }
             else
             {
                 <div class="page-title profile-title">
                     <div>
-                        <h1>@(Selected?.Name ?? "New server profile")</h1>
-                        <p>@(Selected is null ? "Set up the installation and launch options." : $"{Selected.Map} · ARK: Survival Evolved")</p>
+                        <h1>@(Selected?.Name ?? PageText["New server profile"])</h1>
+                        <p>@(Selected is null ? PageText["Set up the installation and launch options."] : $"{Selected.Map} · {EditionName(Selected)}")</p>
                     </div>
                     @if (Selected is not null)
                     {
                         <div class="actions">
-                            <span class="badge"><span class="dot @(Running ? "online" : Busy ? "working" : "")"></span>@Status.State</span>
+                            <span class="badge"><span class="dot @(Running ? "online" : Busy ? "working" : "")"></span>@PageText[Status.State]</span>
                             @if (Cancelable)
                             {
-                                <button @onclick="CancelOperation">Cancel operation</button>
+                                <button @onclick="CancelOperation">@PageText["Cancel operation"]</button>
                             }
-                            <button class="primary" disabled="@(Busy || (!Running && !HasInstall))" @onclick="PrimaryAction">@(Running ? "Stop server" : "Start server")</button>
+                            <button class="primary" disabled="@(Busy || (!Running && !HasInstall))" @onclick="PrimaryAction">@PageText[Running ? "Stop server" : "Start server"]</button>
                         </div>
                     }
                 </div>
 
                 @if (Selected is not null)
                 {
-                    <nav class="tabs" aria-label="Server sections">
+                    <nav class="tabs" aria-label="@PageText["Server sections"]">
                         @foreach (var tab in Tabs)
                         { <button class="@(Tab == tab ? "active" : "")" aria-current="@(Tab == tab ? "page" : null)" @onclick="() => Navigate(tab)">@Language[tab]</button> }
                     </nav>
@@ -155,53 +164,55 @@
                             <div class="overview-grid">
                                 <div class="metric"><span>@UiText["Game port"]</span><strong>@Selected.GamePort</strong></div>
                                 <div class="metric"><span>Game query · @Selected.QueryPort</span><strong>@(LiveQuery is { } query ? $"{query.Players}/{query.Slots} players" : "—")</strong></div>
-                                <div class="metric"><span>Host CPU</span><strong>@(Status.Cpu is { } cpu ? $"{cpu:F1}%" : "—")</strong></div>
-                                <div class="metric"><span>Memory</span><strong>@(Status.MemoryBytes is { } bytes ? $"{bytes / 1048576.0:F0} MB" : "—")</strong></div>
+                                <div class="metric"><span>@PageText["Host CPU"]</span><strong>@(Status.Cpu is { } cpu ? $"{cpu:F1}%" : "—")</strong></div>
+                                <div class="metric"><span>@PageText["Memory"]</span><strong>@(Status.MemoryBytes is { } bytes ? $"{bytes / 1048576.0:F0} MB" : "—")</strong></div>
                             </div>
                             <section class="panel">
-                                <div class="panel-heading"><div><h2>Server installation</h2><p>@(Install?.BuildId is { } build ? "Steam build " + build : "Steam app 376030")</p></div>
+                                <div class="panel-heading"><div><h2>@PageText["Server installation"]</h2><p>@(Install?.BuildId is { } build ? "Steam build " + build : $"Steam app {Selected.DedicatedAppId}")</p></div>
                                     <div class="actions">
                                         <button @onclick="TogglePreview">@UiText["Launch preview"]</button>
-                                        <button disabled="@Busy" @onclick="CheckUpdate">Check for update</button>
-                                        <button disabled="@(Busy || Running)" @onclick="InstallOrUpdate">@(HasInstall ? "Update" : "Install")</button>
-                                        <button disabled="@(Busy || Running || !HasInstall)" @onclick="ValidateInstall">Validate files</button>
-                                        <button disabled="@(Busy || !Running)" @onclick="Restart">Restart</button>
+                                        <a class="button" href="@($"/api/profiles/{Selected.Id}/support")" download
+                                           title="Download installation status, schedules, backup metadata and numeric or boolean game settings">@PageText["Download support ZIP"]</a>
+                                        <button disabled="@Busy" @onclick="CheckUpdate">@PageText["Check for update"]</button>
+                                        <button disabled="@(Busy || Running)" @onclick="InstallOrUpdate">@PageText[HasInstall ? "Update" : "Install"]</button>
+                                        <button disabled="@(Busy || Running || !HasInstall)" @onclick="ValidateInstall">@PageText["Validate files"]</button>
+                                        <button disabled="@(Busy || !Running)" @onclick="Restart">@PageText["Restart"]</button>
                                         <button class="danger" disabled="@(Busy || !Running)" @onclick="AskForceStop">@UiText["Force stop"]</button>
                                     </div>
                                 </div>
                                 @if (Preview is { } command)
                                 {
-                                    <pre class="console reply" aria-label="Server launch argument list">@command.Executable@Environment.NewLine@string.Join(Environment.NewLine, command.Arguments)</pre>
+                                    <pre class="console reply" aria-label="@PageText["Server launch argument list"]">@command.Executable@Environment.NewLine@string.Join(Environment.NewLine, command.Arguments)</pre>
                                 }
-                                @if (CurrentProgress is { } progress) { <progress value="@progress" max="100" aria-label="Operation progress"></progress> }
+                                @if (CurrentProgress is { } progress) { <progress value="@progress" max="100" aria-label="@PageText["Operation progress"]"></progress> }
                                 @if (ActivityLog.FirstOrDefault() is { } last) { <div class="last-activity"><time>@Stamp(last.At)</time> @last.Message</div> }
                             </section>
                         }
                         @if (Draft is not null)
                         {
                             <section class="panel">
-                                <div class="panel-heading"><div><h2>Profile settings</h2><p>Installation, networking and automatic management.</p></div></div>
+                                <div class="panel-heading"><div><h2>@PageText["Profile settings"]</h2><p>@PageText["Installation, networking and automatic management."]</p></div></div>
                                 <fieldset disabled="@(Busy || Running)">
                                     <div class="settings-grid profile-grid">
                                         <label>@Language["Profile name"]<input @bind="Draft.Name" maxlength="100" /></label>
-                                        <label>Server map<input list="ark-maps" @bind="Draft.Map" /></label>
+                                        <label>@PageText["Server map"]<input list="ark-maps" @bind="Draft.Map" /></label>
                                         <datalist id="ark-maps">@foreach (var map in Maps) { <option value="@map"></option> }</datalist>
-                                        <label>Workshop map ID<input inputmode="numeric" @bind="Draft.MapWorkshopId" /></label>
-                                        <label>Total conversion ID<input inputmode="numeric" @bind="Draft.TotalConversionId" /></label>
-                                        <label>Procedural world name<input @bind="Draft.ProceduralMapName" placeholder="Optional" /></label>
-                                        <label>Process priority
+                                        <label>@PageText["Workshop map ID"]<input inputmode="numeric" @bind="Draft.MapWorkshopId" /></label>
+                                        <label>@PageText["Total conversion ID"]<input inputmode="numeric" @bind="Draft.TotalConversionId" /></label>
+                                        <label>@PageText["Procedural world name"]<input @bind="Draft.ProceduralMapName" placeholder="@PageText["Optional"]" /></label>
+                                        <label>@PageText["Process priority"]
                                             <select @bind="Draft.Priority">
                                                 @foreach (var priority in Enum.GetValues<ServerPriority>())
                                                 { <option value="@priority">@priority</option> }
                                             </select>
                                         </label>
-                                        <label>CPU affinity mask<input @bind="Draft.CpuAffinityMask" placeholder="Hexadecimal, blank for all available CPUs" /></label>
-                                        <label class="wide">@UiText["Installation directory"]<input @bind="Draft.Directory" placeholder="Use the default directory for this profile" /></label>
+                                        <label>@PageText["CPU affinity mask"]<input @bind="Draft.CpuAffinityMask" placeholder="@PageText["Hexadecimal, blank for all available CPUs"]" /></label>
+                                        <label class="wide">@UiText["Installation directory"]<input @bind="Draft.Directory" placeholder="@PageText["Use the default directory for this profile"]" /></label>
                                         @if (ProfileStorage.AllowedServerExecutables.Count > 0 || !string.IsNullOrEmpty(Draft.ExecutableOverride))
                                         {
-                                            <label class="wide">Server executable
+                                            <label class="wide">@PageText["Server executable"]
                                                 <select @bind="Draft.ExecutableOverride">
-                                                    <option value="">Default ARK executable</option>
+                                                    <option value="">@PageText["Default ARK executable"]</option>
                                                     @if (!string.IsNullOrEmpty(Draft.ExecutableOverride) && !ProfileStorage.AllowedServerExecutables.Contains(Draft.ExecutableOverride))
                                                     {
                                                         <option value="@Draft.ExecutableOverride" disabled>@Draft.ExecutableOverride (unavailable)</option>
@@ -213,26 +224,43 @@
                                                 </select>
                                             </label>
                                         }
-                                        <label>Listen address<input list="local-addresses" @bind="Draft.ListenAddress" placeholder="All interfaces" /></label>
+                                        <label>@PageText["Listen address"]<input list="local-addresses" @bind="Draft.ListenAddress" placeholder="@PageText["All interfaces"]" /></label>
                                         <datalist id="local-addresses">@foreach (var ip in LocalIps) { <option value="@ip"></option> }</datalist>
                                         <label>@UiText["Game port"]<input type="number" min="1" max="65534" @bind="Draft.GamePort" /></label>
                                         <label>@UiText["Query port"]<input type="number" min="1" max="65535" @bind="Draft.QueryPort" /></label>
-                                        <label>RCON port<input type="number" min="1" max="65535" @bind="Draft.RconPort" /></label>
-                                        <label>Maximum players<input type="number" min="1" max="1000" @bind="Draft.MaxPlayers" /></label>
-                                        <label>Cluster ID<input @bind="Draft.ClusterId" /></label>
-                                        <label>Alternate save directory name<input @bind="Draft.SaveDirectoryName" /></label>
-                                        <label>Steam branch<input list="steam-branches" @bind="Draft.SteamBranch" placeholder="Public branch" /></label>
+                                        <label>@PageText["RCON port"]<input type="number" min="1" max="65535" @bind="Draft.RconPort" /></label>
+                                        <label>@PageText["Maximum players"]<input type="number" min="1" max="1000" @bind="Draft.MaxPlayers" /></label>
+                                        <label>@PageText["Cluster ID"]<input @bind="Draft.ClusterId" /></label>
+                                        <label>@PageText["Alternate save directory name"]<input @bind="Draft.SaveDirectoryName" /></label>
+                                        <label>@PageText["Steam branch"]<input list="steam-branches" @bind="Draft.SteamBranch" placeholder="@PageText["Public branch"]" /></label>
+                                        <label class="switch"><input type="checkbox" @bind="Draft.SurvivalOfTheFittest" /> @PageText["Survival of the Fittest edition"]</label>
+                                        @if (Draft.SurvivalOfTheFittest)
+                                        {
+                                            <label>@PageText["Evolution event interval"]<input type="number" min="0.1" max="10" step="0.1" placeholder="1" @bind="SotfEventInterval" /></label>
+                                            <label>@PageText["Ring start time (seconds)"]<input type="number" min="100" max="10000" step="1" placeholder="1000" @bind="SotfRingStartTime" /></label>
+                                        }
                                         <datalist id="steam-branches"><option value="preaquatica"></option></datalist>
-                                        <label>Backups to retain<input type="number" min="1" max="365" @bind="Draft.RetainBackups" /></label>
+                                        <label>@PageText["Backups to retain"]<input type="number" min="1" max="365" @bind="Draft.RetainBackups" /></label>
+                                        <label title="@PageText["ARK destroys creatures whose imprint exceeds this limit."]">@PageText["Imprint limit (%)"]<input type="number" min="0" max="101" @bind="Draft.ImprintLimit" placeholder="@PageText["Disabled"]" /></label>
                                         <div class="check-stack">
-                                            <label class="switch"><input type="checkbox" @bind="Draft.AutoStart" /> Start with manager</label>
-                                            <label class="switch"><input type="checkbox" @bind="Draft.Recover" /> Restart after unexpected exit</label>
+                                            <label class="switch"><input type="checkbox" @bind="Draft.AutoStart" /> @PageText["Start with manager"]</label>
+                                            <label class="switch"><input type="checkbox" @bind="Draft.Recover" /> @PageText["Restart after unexpected exit"]</label>
                                         </div>
-                                        <label class="wide">Additional server flags <textarea rows="3" placeholder="One server flag per line" @bind="Draft.LaunchOptions"></textarea></label>
+                                        <label class="wide">@PageText["Additional server flags"] <textarea rows="3" placeholder="@PageText["One server flag per line"]" @bind="Draft.LaunchOptions"></textarea></label>
+                                        <details class="wide">
+                                            <summary>@PageText["Map launch options"]</summary>
+                                            <label>@PageText["Map URL options"] <textarea rows="4" placeholder="@PageText["One Name=Value per line"]" @bind="Draft.TravelOptions"></textarea></label>
+                                            <dl class="info-list">
+                                                @foreach (var option in LaunchSettings.Travel)
+                                                {
+                                                    <dt>@option.Name</dt><dd>@option.Label</dd>
+                                                }
+                                            </dl>
+                                        </details>
                                         <div class="wide"><LaunchSwitches @key="Draft.Id" Profile="Draft" Changed="StateHasChanged" /></div>
                                     </div>
                                     <div class="actions panel-footer">
-                                        @if (Selected is not null) { <a class="button" href="@($"/api/profiles/{Selected.Id}/export")" download>Export profile</a><button class="danger" @onclick="AskDelete">Delete profile</button> }
+                                        @if (Selected is not null) { <a class="button" href="@($"/api/profiles/{Selected.Id}/export")" download>@PageText["Export profile"]</a><button @onclick="AskDuplicate">Duplicate profile</button><button class="danger" @onclick="AskDelete">@PageText["Delete profile"]</button> }
                                         else { <button @onclick="Cancel">@Language["Cancel"]</button> }
                                         <button class="primary" @onclick="SaveProfile">@Language["Save profile"]</button>
                                     </div>
@@ -241,45 +269,73 @@
                         }
                         @if (Selected is { } availabilityProfile)
                         {
-                            <PublicAvailability @key="(availabilityProfile.Id, availabilityProfile.QueryPort)" QueryPort="availabilityProfile.QueryPort" />
+                            <PublicAvailability @key="(availabilityProfile.Id, availabilityProfile.QueryPort, availabilityProfile.SurvivalOfTheFittest)"
+                                                QueryPort="availabilityProfile.QueryPort" SurvivalOfTheFittest="availabilityProfile.SurvivalOfTheFittest" />
                         }
                         @if (Selected is not null && (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() && !string.IsNullOrWhiteSpace(Options.LinuxFirewallZone)))
                         {
                             <section class="panel">
-                                <div class="panel-heading"><div><h2>@(OperatingSystem.IsWindows() ? "Windows Firewall" : "firewalld")</h2><p>Manage this profile's game and query UDP rule.</p></div></div>
+                                <div class="panel-heading"><div><h2>@(OperatingSystem.IsWindows() ? "Windows Firewall" : "firewalld")</h2><p>@PageText["Manage this profile's game and query UDP rule."]</p></div></div>
                                 <div class="actions">
-                                    <button disabled="@(Busy || !HasInstall)" @onclick="AskOpenGameFirewall">Allow game ports</button>
-                                    <button disabled="@Busy" @onclick="AskRemoveGameFirewall">Remove game rule</button>
+                                    <button disabled="@(Busy || !HasInstall)" @onclick="AskOpenGameFirewall">@PageText["Allow game ports"]</button>
+                                    <button disabled="@Busy" @onclick="AskRemoveGameFirewall">@PageText["Remove game rule"]</button>
                                 </div>
                             </section>
                         }
                         break;
                     case "Configuration":
-                        <ConfigurationEditor @key="Selected!.Id" ProfileId="Selected!.Id" CanEdit="@(!Running && !Busy)" />
+                        <ConfigurationEditor @key="Selected!.Id" ProfileId="Selected!.Id" CanEdit="@(!Running && !Busy)" SurvivalOfTheFittest="Selected.SurvivalOfTheFittest"
+                                             InitialLegacyProfile="@PendingLegacyProfile" OnProfilePreviewed="ClearLegacyPreview" />
                         break;
                     case "Mods":
+                        var draftIds = ModDraftIds;
                         <section class="panel">
                             <div class="panel-heading">
-                                <div><h2>Workshop mods</h2><p>Change ActiveMods in load order, then download the enabled items.</p></div>
+                                <div><h2>@PageText["Workshop mods"]</h2><p>@PageText["Change ActiveMods in load order, then download the enabled items."]</p></div>
                                 <div class="actions">
-                                    <button disabled="@(LoadingWorkshop || Install?.Mods.Count is not > 0)" @onclick="ReadWorkshop">Refresh Workshop details</button>
-                                    <button disabled="@(Busy || Running || !HasInstall)" @onclick="DownloadMods">Download / update mods</button>
+                                    <button disabled="@(LoadingWorkshop || Install?.Mods.Count is not > 0)" @onclick="ReadWorkshop">@PageText["Refresh Workshop details"]</button>
+                                    <button disabled="@(Busy || Running || !HasInstall)" @onclick="DownloadMods">@PageText["Download / update mods"]</button>
                                 </div>
                             </div>
                             <div class="form-stack">
-                                <label>Workshop IDs<input @bind="ModIds" placeholder="Comma-separated IDs, first loaded first" /></label>
-                                <div class="actions"><button class="primary" disabled="@(Busy || Running)" @onclick="SaveMods">Save load order</button></div>
+                                <label>@PageText["Workshop IDs"]<input @bind="ModIds" @bind:event="oninput" placeholder="@PageText["Comma-separated IDs, first loaded first"]" /></label>
+                                @if (draftIds.Count > 0)
+                                {
+                                    <details>
+                                        <summary>@PageText["Edit load order"]</summary>
+                                        <ol class="workshop-results">
+                                            @for (var index = 0; index < draftIds.Count; index++)
+                                            {
+                                                var position = index;
+                                                var id = draftIds[position];
+                                                <li @key="id"><span>@id</span>
+                                                    <button disabled="@(Busy || Running || position == 0)" @onclick="() => MoveMod(position, -1)" aria-label="Move @id up">↑</button>
+                                                    <button disabled="@(Busy || Running || position == draftIds.Count - 1)" @onclick="() => MoveMod(position, 1)" aria-label="Move @id down">↓</button>
+                                                    <button disabled="@(Busy || Running)" @onclick="() => RemoveMod(position)" aria-label="Remove @id">@PageText["Remove"]</button>
+                                                </li>
+                                            }
+                                        </ol>
+                                    </details>
+                                }
+                                <div class="actions"><button class="primary" disabled="@(Busy || Running)" @onclick="SaveMods">@PageText["Save load order"]</button></div>
                             </div>
+                            <WorkshopBrowser @key="(Selected!.Id, Selected.GameAppId)" CanEdit="@(!Busy && !Running)" DraftIds="draftIds"
+                                             GameAppId="Selected!.GameAppId" AddItem="AddWorkshopItem" />
                             @if (Install?.Mods is { Count: > 0 } mods)
                             {
-                                <div class="table-wrap"><table><thead><tr><th>Workshop item</th><th>@UiText["Status"]</th><th>Workshop update</th></tr></thead>
+                                <div class="table-wrap"><table><thead><tr><th>@PageText["Workshop item"]</th><th>@UiText["Status"]</th><th>@PageText["Workshop update"]</th></tr></thead>
                                     <tbody>
                                         @foreach (var mod in mods)
                                         {
                                             var item = WorkshopDetails.FirstOrDefault(detail => detail.Id == mod.Id);
                                             <tr>
                                                 <td><a href="@($"https://steamcommunity.com/sharedfiles/filedetails/?id={mod.Id}")" target="_blank" rel="noopener noreferrer">@(item?.Title ?? mod.Id)</a></td>
-                                                <td>@(item?.AppId is { } appId && appId != 346110 ? "Another Steam game" : mod.Installed ? "Installed" : "Pending download")</td>
+                                                <td>@PageText[item?.AppId is { } appId && appId != Selected!.GameAppId ? "Another Steam game" : mod.Installed ? "Installed" : "Pending download"]
+                                                    @if (mod.Installed && mod.Id != Selected!.MapWorkshopId && mod.Id != Selected.TotalConversionId)
+                                                    {
+                                                        <button class="danger" disabled="@(Busy || Running)" @onclick="() => AskRemoveMod(mod.Id)">Remove files</button>
+                                                    }
+                                                </td>
                                                 <td>@(item?.Updated is { } updated ? Stamp(updated) : "—")</td>
                                             </tr>
                                         }
@@ -290,24 +346,24 @@
                         break;
                     case "Console":
                         <section class="panel">
-                            <div class="panel-heading"><div><h2>Server console</h2><p>Log tail and local RCON administration.</p></div>
+                            <div class="panel-heading"><div><h2>@PageText["Server console"]</h2><p>@PageText["Log tail and local RCON administration."]</p></div>
                                 <div class="actions">
-                                    <label class="switch"><input type="checkbox" @bind="FollowLog" @bind:after="QueueLogScroll" /> Follow latest</label>
+                                    <label class="switch"><input type="checkbox" @bind="FollowLog" @bind:after="QueueLogScroll" /> @PageText["Follow latest"]</label>
                                     <button disabled="@(!Running || Sending)" @onclick="ListPlayers">@UiText["List players"]</button>
                                 </div>
                             </div>
-                            <pre class="console" aria-label="Server log" @ref="LogPane">@(Log.Length == 0 ? "No server log is available." : Log)</pre>
+                            <pre class="console" aria-label="@PageText["Server log"]" @ref="LogPane">@(Log.Length == 0 ? PageText["No server log is available."] : Log)</pre>
                             <form class="console-entry" @onsubmit="SubmitCommand" @onsubmit:preventDefault>
-                                <label class="sr-only" for="rcon-command">RCON command</label>
-                                <input id="rcon-command" class="mono" @bind="Command" @bind:event="oninput" placeholder="Enter RCON command" maxlength="4096" />
-                                <button type="submit" class="primary" disabled="@(!Running || Sending || string.IsNullOrWhiteSpace(Command))">Send</button>
+                                <label class="sr-only" for="rcon-command">@PageText["RCON command"]</label>
+                                <input id="rcon-command" class="mono" @bind="Command" @bind:event="oninput" placeholder="@PageText["Enter RCON command"]" maxlength="4096" />
+                                <button type="submit" class="primary" disabled="@(!Running || Sending || string.IsNullOrWhiteSpace(Command))">@PageText["Send"]</button>
                             </form>
-                            @if (Reply is not null) { <pre class="console reply" aria-label="RCON response">@Reply</pre> }
+                            @if (Reply is not null) { <pre class="console reply" aria-label="@PageText["RCON response"]">@Reply</pre> }
                             @if (Players.Count > 0)
                             {
                                 <div class="table-wrap">
                                     <table>
-                                        <thead><tr><th>Player</th><th>Steam ID</th><th>Administration</th></tr></thead>
+                                        <thead><tr><th>@PageText["Player"]</th><th>@PageText["Steam ID"]</th><th>@PageText["Administration"]</th></tr></thead>
                                         <tbody>
                                             @foreach (var player in Players)
                                             {
@@ -324,19 +380,20 @@
                         break;
                     case "Backups":
                         <section class="panel">
-                            <div class="panel-heading"><div><h2>Save backups</h2><p>Archive the server’s Saved directory. Stop the server before backup or restoration.</p></div>
-                                <button class="primary" disabled="@(Busy || Running)" @onclick="CreateBackup">@UiText["Create backup"]</button></div>
-                            @if (BackupList.Count == 0) { <p class="empty">No backups for this profile.</p> }
+                            <div class="panel-heading"><div><h2>@PageText["Save backups"]</h2><p>@PageText["Archive the Saved directory. A live backup requires RCON. Stop the server before restoring."]</p></div>
+                                <button class="primary" disabled="@Busy" @onclick="CreateBackup">@(Running ? UiText["Save and back up live"] : UiText["Create backup"])</button></div>
+                            @if (BackupList.Count == 0) { <p class="empty">@PageText["No backups for this profile."]</p> }
                             else
                             {
-                                <div class="table-wrap"><table><thead><tr><th>Archive</th><th>Created (local)</th><th>Size</th><th>Action</th></tr></thead>
+                                <div class="table-wrap"><table><thead><tr><th>@PageText["Archive"]</th><th>@PageText["Created (local)"]</th><th>@PageText["Size"]</th><th>@PageText["Action"]</th></tr></thead>
                                     <tbody>
                                         @foreach (var backup in BackupList)
                                         {
                                             <tr><td>@backup.Name</td><td>@Stamp(backup.Created)</td><td>@Bytes(backup.Bytes)</td><td><div class="actions">
-                                                <a class="button" href="@($"/api/profiles/{Selected!.Id}/backups/{Uri.EscapeDataString(backup.Name)}")" download>Download</a>
+                                                <a class="button" href="@($"/api/profiles/{Selected!.Id}/backups/{Uri.EscapeDataString(backup.Name)}")" download>@PageText["Download"]</a>
                                                 <button disabled="@(Busy || Running)" @onclick="() => AskRestore(backup.Name)">@UiText["Restore all"]</button>
                                                 <button disabled="@(Busy || Running)" @onclick="() => AskRestoreWorld(backup.Name, Operation.RestoreWorldArchive)">@UiText["Restore world"]</button>
+                                                <button class="danger" disabled="@Busy" @onclick="() => AskDeleteBackup(backup.Name, false)">@PageText["Delete backup"]</button>
                                             </div></td></tr>
                                         }
                                     </tbody>
@@ -344,16 +401,17 @@
                             }
                         </section>
                         <section class="panel">
-                            <div class="panel-heading"><div><h2>World snapshots</h2><p>Restore a native snapshot for @Selected!.Map. Player and tribe files are preserved.</p></div></div>
-                            @if (SnapshotList.Count == 0) { <p class="empty">No world snapshots were found.</p> }
+                            <div class="panel-heading"><div><h2>@PageText["World snapshots"]</h2><p>Restore a native snapshot for @Selected!.Map. Player and tribe files are preserved.</p></div></div>
+                            @if (SnapshotList.Count == 0) { <p class="empty">@PageText["No world snapshots were found."]</p> }
                             else
                             {
-                                <div class="table-wrap"><table><thead><tr><th>Snapshot</th><th>Updated</th><th>Size</th><th>Action</th></tr></thead>
+                                <div class="table-wrap"><table><thead><tr><th>@PageText["Snapshot"]</th><th>@PageText["Updated"]</th><th>@PageText["Size"]</th><th>@PageText["Action"]</th></tr></thead>
                                     <tbody>
                                         @foreach (var snapshot in SnapshotList)
                                         {
                                             <tr><td>@snapshot.Name</td><td>@Stamp(snapshot.Updated)</td><td>@Bytes(snapshot.Bytes)</td><td>
                                                 <button disabled="@(Busy || Running)" @onclick="() => AskRestoreWorld(snapshot.Name, Operation.RestoreWorldSnapshot)">@UiText["Restore world"]</button>
+                                                <button class="danger" disabled="@(Busy || Running)" @onclick="() => AskDeleteBackup(snapshot.Name, true)">@PageText["Delete snapshot"]</button>
                                             </td></tr>
                                         }
                                     </tbody>
@@ -368,50 +426,58 @@
                     case "Metrics":
                         <ProfileMetrics @key="Selected!.Id" ProfileId="Selected!.Id" />
                         break;
+                    case "TEKWrapper":
+                        <TekInformationPanel @key="Selected!.Id" ProfileId="Selected!.Id" CanEdit="@(!Busy && !Running)" />
+                        break;
                     case "Game data":
                         <GameLibrary />
                         break;
                     case "Scheduler":
                         <section class="panel">
-                            <div class="panel-heading"><div><h2>Scheduled operations</h2><p>Recurring jobs run on the host in the background. Times shown in host local time.</p></div></div>
+                            <div class="panel-heading"><div><h2>@PageText["Scheduled operations"]</h2><p>@PageText["Recurring jobs run on the host in the background. Times shown in host local time."]</p></div></div>
                             <div class="settings-grid profile-grid">
-                                <label>Operation<select @bind="ScheduleOperation">@foreach (var op in Schedulable) { <option value="@op">@OperationName(op)</option> }</select></label>
-                                <label>First run<input type="datetime-local" @bind="ScheduleStart" /></label>
-                                <label>Repeat<select @bind="Recurrence"><option value="interval">Every N minutes</option><option value="weekly">Selected weekdays</option></select></label>
+                                <label>@PageText["Operation"]<select @bind="ScheduleOperation">@foreach (var op in Schedulable) { <option value="@op">@OperationName(op)</option> }</select></label>
+                                <label>@PageText["First run"]<input type="datetime-local" @bind="ScheduleStart" /></label>
+                                <label>@PageText["Repeat"]<select @bind="Recurrence"><option value="interval">@PageText["Every N minutes"]</option><option value="weekly">@PageText["Selected weekdays"]</option></select></label>
                                 @if (Recurrence == "weekly")
                                 {
                                     <div class="weekdays wide">
                                         @foreach (var day in Enum.GetValues<DayOfWeek>())
                                         {
-                                            <label class="switch"><input type="checkbox" checked="@SelectedDays.Contains(day)" @onchange="args => SetScheduleDay(day, args.Value is true)" />@day</label>
+                                            <label class="switch"><input type="checkbox" checked="@SelectedDays.Contains(day)" @onchange="args => SetScheduleDay(day, args.Value is true)" />@PortalText.DayName(day)</label>
                                         }
                                     </div>
                                 }
                                 else
                                 {
-                                    <label>Repeat every (minutes)<input type="number" min="1" max="525600" @bind="Interval" /></label>
+                                    <label>@PageText["Repeat every (minutes)"]<input type="number" min="1" max="525600" @bind="Interval" /></label>
                                 }
-                                @if (ScheduleOperation == Operation.Announce) { <label>Announcement<input @bind="Announcement" maxlength="1000" /></label> }
+                                @if (ScheduleOperation == Operation.Announce) { <label>@PageText["Announcement"]<input @bind="Announcement" maxlength="1000" /></label> }
                             </div>
                             <div class="actions panel-footer"><button class="primary" @onclick="AddSchedule">@UiText["Add schedule"]</button></div>
-                            @if (ScheduleList.Count == 0) { <p class="empty">No scheduled operations.</p> }
+                            <LegacyScheduleImporter @key="Selected!.Id" ProfileId="Selected!.Id" OperationLabel="OperationName" OnImported="Refresh" />
+                            @if (ScheduleList.Count == 0) { <p class="empty">@PageText["No scheduled operations."]</p> }
                             else
                             {
-                                <div class="table-wrap"><table><thead><tr><th>Operation</th><th>Next run</th><th>Last result</th><th>Action</th></tr></thead>
-                                    <tbody>@foreach (var job in ScheduleList) { <tr><td>@OperationName(job.Operation) <small>@RecurrenceText(job)</small></td><td>@Stamp(job.NextRun)</td><td>@(job.Result ?? "Pending") @if (job.History is { Length: > 0 } history)
+                                <div class="table-wrap"><table><thead><tr><th>@PageText["Operation"]</th><th>@PageText["Next run"]</th><th>@PageText["Last result"]</th><th>@PageText["Action"]</th></tr></thead>
+                                    <tbody>@foreach (var job in ScheduleList) { <tr><td>@OperationName(job.Operation) <small>@RecurrenceText(job)</small></td><td>@(job.IsPaused ? PageText["Paused"] : Stamp(job.NextRun))</td><td>@PageText[job.RunRequestedAt is not null ? "Queued" : job.Result ?? "Pending"] @if (job.History is { Length: > 0 } history)
                                     {
-                                        <details class="schedule-history"><summary>History</summary><ul>
-                                            @foreach (var run in history) { <li><time>@Stamp(run.At)</time> @run.Result</li> }
+                                        <details class="schedule-history"><summary>@PageText["History"]</summary><ul>
+                                            @foreach (var run in history) { <li><time>@Stamp(run.At)</time> @PageText[run.Result]</li> }
                                         </ul></details>
-                                    }</td><td><button @onclick="() => DeleteSchedule(job.Id)">@UiText["Remove"]</button></td></tr> }</tbody>
+                                    }</td><td class="actions">
+                                        <button disabled="@(Busy || job.RunRequestedAt is not null || job.Result == "Running")" @onclick="() => AskRunSchedule(job)">@PageText["Run now"]</button>
+                                        <button @onclick="() => TogglePaused(job)">@PageText[job.IsPaused ? "Resume" : "Pause"]</button>
+                                        <button disabled="@(job.Result == "Running")" @onclick="() => DeleteSchedule(job.Id)">@UiText["Remove"]</button>
+                                    </td></tr> }</tbody>
                                 </table></div>
                             }
                         </section>
                         break;
                     case "Activity":
                         <section class="panel">
-                            <div class="panel-heading"><div><h2>Activity</h2><p>Server operations and SteamCMD progress.</p></div></div>
-                            @if (ActivityLog.Count == 0) { <p class="empty">There is no recent activity.</p> }
+                            <div class="panel-heading"><div><h2>@PageText["Activity"]</h2><p>@PageText["Server operations and SteamCMD progress."]</p></div></div>
+                            @if (ActivityLog.Count == 0) { <p class="empty">@PageText["There is no recent activity."]</p> }
                             else
                             {
                                 <ul class="activity-list">@foreach (var item in ActivityLog) { <li><time>@Stamp(item.At)</time><span>@item.Message</span>@if (item.Progress is { } percent) { <span class="percentage">@percent%</span> }</li> }</ul>
@@ -428,24 +494,25 @@
 {
     <div class="modal-shade">
         <section class="modal panel" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" @onkeydown="HandleConfirmKey">
-            <h2 id="confirm-title">@ConfirmTitle</h2><p>@ConfirmText</p>
-            <div class="actions"><button autofocus @onclick="CloseConfirm">@Language["Cancel"]</button><button class="danger" @onclick="Confirm">Confirm</button></div>
+            <h2 id="confirm-title">@PageText[ConfirmTitle]</h2><p>@PageText[ConfirmText]</p>
+            <div class="actions"><button autofocus @onclick="CloseConfirm">@Language["Cancel"]</button><button class="danger" @onclick="Confirm">@PageText["Confirm"]</button></div>
         </section>
     </div>
 }
 
 </Authorized>
 <NotAuthorized>
-    <main class="signin"><div><h1>Session ended</h1><p><a href="/login" data-enhance-nav="false">Sign in again</a></p></div></main>
+    <main class="signin"><div><h1>@PageText["Session ended"]</h1><p><a href="/login" data-enhance-nav="false">@PageText["Sign in again"]</a></p></div></main>
 </NotAuthorized>
 </AuthorizeView>
 
 @code {
-    private static readonly string[] Tabs = ["Administration", "Configuration", "Mods", "Console", "Backups", "Scheduler", "Activity", "Players and tribes", "Metrics", "Game data"];
+    private static readonly string[] Tabs = ["Administration", "Configuration", "Mods", "Console", "Backups", "Scheduler", "Activity", "Players and tribes", "Metrics", "Game data", "TEKWrapper"];
     private static readonly string[] Maps = ["TheIsland", "TheCenter", "ScorchedEarth_P", "Ragnarok", "Aberration_P", "Extinction",
         "Valguero_P", "Genesis", "CrystalIsles", "Gen2", "LostIsland", "Fjordur"];
     private static readonly Operation[] Schedulable = [Operation.Backup, Operation.Restart, Operation.Update, Operation.Announce,
-        Operation.Start, Operation.Stop, Operation.InstallMods, Operation.UpdateAndRestart, Operation.BackupAndRestart, Operation.CheckUpdate];
+        Operation.Start, Operation.Stop, Operation.InstallMods, Operation.UpdateAndRestart, Operation.BackupAndRestart, Operation.CheckUpdate,
+        Operation.RestartIfRunning, Operation.StopAndUpdate, Operation.ShutdownUpdateRestart, Operation.BackupLive];
 
     private readonly CancellationTokenSource disposal = new();
     private Task? refreshTask;
@@ -474,6 +541,14 @@
     private bool Sending;
     private IReadOnlyList<PlayerRow> Players = [];
     private string ModIds = "";
+    private IReadOnlyList<string> ModDraftIds
+    {
+        get
+        {
+            try { return WorkshopInstaller.Parse(ModIds); }
+            catch (ManagerException) { return []; }
+        }
+    }
     private bool LoadingWorkshop;
     private IReadOnlyList<WorkshopDetail> WorkshopDetails = [];
     private ConfigFile ModConfig = new("", "");
@@ -481,6 +556,9 @@
     private bool Interactive;
     private bool Importing;
     private string? ImportJson;
+    private bool IsDesktopProfile;
+    private bool ReviewImportedSettings = true;
+    private string? PendingLegacyProfile;
     private string ImportDirectory = "";
     private string ImportSource = "profile";
     private string ImportName = "";
@@ -503,14 +581,37 @@
     private bool Busy => Enum.TryParse<Operation>(Status.State, out _);
     private bool Cancelable => Enum.TryParse<Operation>(Status.State, out var operation) && ServerManager.CanCancel(operation);
     private bool HasInstall => Status.State == "Stopped" || Install?.ExecutablePresent == true;
+    private decimal? SotfEventInterval { get => SotfTravel("EvoEventInterval"); set => SetSotfTravel("EvoEventInterval", value); }
+    private decimal? SotfRingStartTime { get => SotfTravel("RingStartTime"); set => SetSotfTravel("RingStartTime", value); }
+
+    private decimal? SotfTravel(string name)
+    {
+        var value = (Draft?.TravelOptions ?? "").Split('\n').Select(LaunchSettings.SplitTravel)
+            .FirstOrDefault(option => option.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
+        return decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
+    }
+
+    private void SetSotfTravel(string name, decimal? value)
+    {
+        if (Draft is null) return;
+        var lines = Draft.TravelOptions.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => !LaunchSettings.SplitTravel(line).Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (value is decimal number)
+            lines = lines.Append(name + "=" + number.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Draft.TravelOptions = string.Join("\n", lines);
+    }
     private int? CurrentProgress => Busy ? ActivityLog.TakeWhile(item => item.Message != Status.State + " started")
         .FirstOrDefault(item => item.Progress.HasValue)?.Progress : null;
 
     protected override void OnInitialized()
     {
+        if (ShowUpdates) Tab = "Manager settings";
         Profiles = Manager.Profiles();
         LocalIps = ServerManager.LocalAddresses();
     }
+
+    [SupplyParameterFromQuery(Name = "updates")] public bool ShowUpdates { get; set; }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -592,6 +693,7 @@
     {
         Try(() =>
         {
+            PendingLegacyProfile = null;
             Selected = Manager.Profile(id);
             Draft = Selected with { };
             Importing = false;
@@ -636,6 +738,7 @@
     }
 
     private void OpenSettings() => Navigate("Manager settings");
+    private void OpenMonitor() { Cancel(); Navigate("Server monitor"); }
 
     private void NewProfile()
     {
@@ -650,6 +753,8 @@
         Tab = "Administration";
         Importing = true;
         ImportJson = null;
+        IsDesktopProfile = false;
+        ReviewImportedSettings = true;
         ImportDirectory = "";
         ImportSource = "profile";
         ImportName = "";
@@ -661,6 +766,7 @@
         Selected = null;
         Draft = null;
         Importing = false;
+        PendingLegacyProfile = null;
         Message = "";
     }
 
@@ -670,9 +776,11 @@
         {
             using var reader = new StreamReader(args.File.OpenReadStream(2_000_000, disposal.Token));
             ImportJson = await reader.ReadToEndAsync(disposal.Token);
+            using var document = System.Text.Json.JsonDocument.Parse(ImportJson, new System.Text.Json.JsonDocumentOptions { AllowTrailingCommas = true });
+            IsDesktopProfile = document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && document.RootElement.TryGetProperty("ProfileName", out _);
             Message = "";
         }
-        catch (Exception ex) { ImportJson = null; Show(ServerManager.Error(ex), true); }
+        catch (Exception ex) { ImportJson = null; IsDesktopProfile = false; Show(ServerManager.Error(ex), true); }
     }
 
     private void Import() => Try(() =>
@@ -682,8 +790,16 @@
             : Manager.Import(Guid.NewGuid(), ImportJson ?? "", ImportDirectory);
         Profiles = Manager.Profiles();
         Select(profile.Id);
+        if (ImportSource == "profile" && IsDesktopProfile && ReviewImportedSettings)
+        {
+            PendingLegacyProfile = ImportJson;
+            Navigate("Configuration");
+        }
+        ImportJson = null;
         Show("Profile imported.");
     });
+
+    private void ClearLegacyPreview() => PendingLegacyProfile = null;
 
     private void SaveProfile() => Try(() =>
     {
@@ -719,6 +835,30 @@
         Show("Mod load order saved.");
     });
 
+    private void AddWorkshopItem(string id) => Try(() =>
+    {
+        var ids = WorkshopInstaller.Parse(ModIds);
+        if (ids.Contains(id, StringComparer.Ordinal)) return;
+        ModIds = string.Join(",", WorkshopInstaller.Parse(string.Join(",", ids.Append(id))));
+    });
+
+    private void MoveMod(int index, int direction) => Try(() =>
+    {
+        var ids = WorkshopInstaller.Parse(ModIds);
+        var target = index + direction;
+        if (index < 0 || index >= ids.Length || target < 0 || target >= ids.Length) return;
+        (ids[index], ids[target]) = (ids[target], ids[index]);
+        ModIds = string.Join(",", ids);
+    });
+
+    private void RemoveMod(int index) => Try(() =>
+    {
+        var ids = WorkshopInstaller.Parse(ModIds).ToList();
+        if (index < 0 || index >= ids.Count) return;
+        ids.RemoveAt(index);
+        ModIds = string.Join(",", ids);
+    });
+
     private void AddSchedule() => Try(() =>
     {
         Schedules.Create(Selected!.Id, ScheduleOperation, Interval, new DateTimeOffset(ScheduleStart), Announcement,
@@ -727,6 +867,19 @@
         Show("Schedule saved.");
     });
     private void DeleteSchedule(Guid id) => Try(() => { Schedules.Delete(Selected!.Id, id); Refresh(); });
+
+    private void TogglePaused(Schedule job) => Try(() =>
+    {
+        Schedules.SetPaused(job.ProfileId, job.Id, !job.IsPaused, DateTimeOffset.UtcNow);
+        Refresh();
+    });
+
+    private void AskRunSchedule(Schedule job) => Ask("Run this job now?", OperationName(job.Operation), () => Try(() =>
+    {
+        Schedules.RequestRun(job.ProfileId, job.Id, DateTimeOffset.UtcNow);
+        Refresh();
+        Show("Schedule queued.");
+    }));
 
     private void CancelOperation() => Try(() =>
     {
@@ -741,7 +894,9 @@
     private void ValidateInstall() => StartOperation(Operation.Validate);
     private void Restart() => StartOperation(Operation.Restart);
     private void DownloadMods() => StartOperation(Operation.InstallMods);
-    private void CreateBackup() => StartOperation(Operation.Backup);
+    private void AskRemoveMod(string id) => Ask("Remove installed mod?", "The manager removes the mod from the load order and moves its installed files to the profile recovery folder.",
+        () => StartOperation(Operation.RemoveMod, id));
+    private void CreateBackup() => StartOperation(Running ? Operation.BackupLive : Operation.Backup);
 
     private void StartOperation(Operation operation, string? argument = null)
     {
@@ -809,14 +964,32 @@
     private void AskForceStop() => Ask("Force stop server?", "The process will terminate immediately. Recent world changes may be lost.", () => StartOperation(Operation.ForceStop));
     private void AskOpenGameFirewall() => Ask("Allow game ports?", OperatingSystem.IsWindows()
         ? "Apply a Domain and Private network inbound UDP rule for this installation."
-        : $"Save an inbound UDP service in the {Options.LinuxFirewallZone} firewalld zone.",
+        : PageText.Format("Save an inbound UDP service in the {0} firewalld zone.", Options.LinuxFirewallZone),
         () => StartOperation(Operation.OpenGameFirewall));
     private void AskRemoveGameFirewall() => Ask("Remove game rule?", "Remove the inbound UDP rule managed by this profile.",
         () => StartOperation(Operation.RemoveGameFirewall));
-    private void AskRestore(string name) => Ask("Restore backup?", $"Restore {name}. The previous Saved directory is retained alongside the restored data.",
+    private void AskRestore(string name) => Ask("Restore backup?", PageText.Format("Restore {0}. The previous Saved directory is retained alongside the restored data.", name),
         () => StartOperation(Operation.Restore, name));
-    private void AskRestoreWorld(string name, Operation operation) => Ask("Restore world?", $"Restore the current map from {name}. The current world is retained as a snapshot.",
+    private void AskRestoreWorld(string name, Operation operation) => Ask("Restore world?", PageText.Format("Restore the current map from {0}. The current world is retained as a snapshot.", name),
         () => StartOperation(operation, name));
+    private void AskDeleteBackup(string name, bool snapshot) => Ask(snapshot ? "Delete world snapshot?" : "Delete backup archive?",
+        PageText.Format("Permanently delete {0} from this profile's backups?", name), () => Try(() =>
+    {
+        Manager.DeleteBackup(Selected!.Id, name, snapshot);
+        Refresh();
+        Show(snapshot ? "World snapshot deleted." : "Backup deleted.");
+    }));
+
+    private void AskDuplicate() => Ask("Duplicate profile?", "Create a new profile and copy its INI settings. Assign unique ports before starting both profiles.", () => Try(() =>
+    {
+        var source = Selected!;
+        var name = source.Name.Length > 95 ? source.Name[..95] + " copy" : source.Name + " copy";
+        var profile = Manager.Duplicate(source.Id, name);
+        Profiles = Manager.Profiles();
+        Select(profile.Id);
+        Show("Profile duplicated.");
+    }));
+
     private void AskDelete() => Ask("Delete profile?", "This removes the profile from the manager. The installation and its saves remain on disk.", () => Try(() =>
     {
         var id = Selected!.Id;
@@ -840,17 +1013,22 @@
     private void Try(Action action) { try { action(); } catch (Exception ex) { Show(ServerManager.Error(ex), true); } }
     private void Show(string message, bool error = false) { Message = message; IsError = error; }
     private sealed record PlayerRow(string Name, string SteamId);
-    private static string RecurrenceText(Schedule job) => job.Weekdays is { Length: > 0 } days
-        ? string.Join(", ", days) + $" · {job.LocalTime:HH:mm}"
-        : $"every {job.IntervalMinutes} min";
-    private static string OperationName(Operation operation) => operation switch
+    private string RecurrenceText(Schedule job) => job.Weekdays is { Length: > 0 } days
+        ? string.Join(", ", days.Select(PortalText.DayName)) + $" · {job.LocalTime:HH:mm}"
+        : PageText.Format("every {0} min", job.IntervalMinutes);
+    private static string EditionName(ServerProfile profile) => profile.SurvivalOfTheFittest ? "ARK: Survival of the Fittest" : "ARK: Survival Evolved";
+    private string OperationName(Operation operation) => PageText[operation switch
     {
         Operation.BackupAndRestart => "Back up and restart if running",
-        Operation.UpdateAndRestart => "Update and restart if running",
+        Operation.UpdateAndRestart => "Update server and mods if needed, then restart if running",
+        Operation.RestartIfRunning => "Restart if running",
+        Operation.StopAndUpdate => "Stop and update server and mods",
+        Operation.ShutdownUpdateRestart => "Stop, update server and mods, then start",
+        Operation.BackupLive => "Save and back up without stopping",
         Operation.CheckUpdate => "Check for update",
         Operation.InstallMods => "Download / update mods",
         _ => operation.ToString()
-    };
+    }];
     private static string Stamp(DateTimeOffset date) => date.ToLocalTime().ToString("MMM d, HH:mm:ss");
     private static string Bytes(long bytes) => bytes >= 1_048_576 ? $"{bytes / 1048576.0:N1} MB" : $"{bytes / 1024.0:N1} KB";
 

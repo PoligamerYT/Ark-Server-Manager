@@ -214,3 +214,7 @@ progress { width: 100%; accent-color: var(--accent); }
 .language-picker label { align-self: center; }
 .language-picker select { width: auto; max-width: 100%; }
 .signin .language-picker { display: flex; padding: .85rem 1rem; margin: 0; }
+.workshop-results { display: grid; gap: .4rem; padding-inline-start: 1.2rem; }
+.workshop-results li { overflow-wrap: anywhere; }
+.workshop-results button { margin-inline-start: .35rem; }
+.workshop-results .muted { margin-inline-start: .45rem; }

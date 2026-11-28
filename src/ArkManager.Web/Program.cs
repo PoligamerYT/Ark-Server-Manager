@@ -41,6 +41,15 @@ if (!string.IsNullOrWhiteSpace(options.ClusterPath))
     options.ClusterPath = Path.GetFullPath(options.ClusterPath, contentRoot);
 if (!string.IsNullOrWhiteSpace(options.GameDataPath))
     options.GameDataPath = Path.GetFullPath(options.GameDataPath, contentRoot);
+if (!string.IsNullOrWhiteSpace(options.LegacyLocalizationPath))
+    options.LegacyLocalizationPath = Path.GetFullPath(options.LegacyLocalizationPath, contentRoot);
+else
+{
+    var gameData = options.GameDataPath is null ? null : Path.TrimEndingDirectorySeparator(options.GameDataPath);
+    var adjacent = gameData is not null && Path.GetFileName(gameData).Equals("GameData", StringComparison.OrdinalIgnoreCase)
+        ? Path.Combine(Path.GetDirectoryName(gameData)!, "Globalization") : null;
+    options.LegacyLocalizationPath = adjacent is not null && Directory.Exists(adjacent) ? adjacent : null;
+}
 if (builder.Configuration["urls"] is null)
     builder.WebHost.UseUrls("http://127.0.0.1:5080");
 
@@ -50,12 +59,16 @@ builder.Services.AddHttpClient<SteamDirectory>().ConfigurePrimaryHttpMessageHand
     new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHttpClient<ManagerUpdates>().ConfigurePrimaryHttpMessageHandler(() =>
     new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddHttpClient<GitHubManagerReleases>().ConfigurePrimaryHttpMessageHandler(() =>
+    new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddSingleton<PanelUpdater>();
 builder.Services.AddSingleton<Storage>();
 builder.Services.AddSingleton<IArkPlatform, ArkPlatform>();
 builder.Services.AddSingleton<SteamTools>();
 builder.Services.AddSingleton<SteamInstaller>();
 builder.Services.AddSingleton<WorkshopInstaller>();
 builder.Services.AddSingleton<WorkshopMetadata>();
+builder.Services.AddSingleton<WorkshopCatalog>();
 builder.Services.AddSingleton<GameDataLibrary>();
 builder.Services.AddSingleton<BackupStore>();
 builder.Services.AddSingleton<RconClient>();
@@ -107,7 +120,8 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 builder.Services.AddAuthorization();
 builder.Services.ConfigureHttpJsonOptions(json => json.SerializerOptions.Converters.Add(
     new System.Text.Json.Serialization.JsonStringEnumConverter()));
-builder.Services.AddDataProtection().SetApplicationName("ArkManagerWeb:" + options.DataPath);
+builder.Services.AddDataProtection().SetApplicationName("ArkManagerWeb:" + options.DataPath)
+    .PersistKeysToFileSystem(new DirectoryInfo(Storage.SafePath(Path.Combine(options.DataPath, "panel-keys"))));
 builder.Services.AddRateLimiter(rate =>
 {
     rate.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -211,6 +225,14 @@ var api = app.MapGroup("/api").RequireAuthorization().AddEndpointFilter(async (c
     }
 });
 app.MapGet("/health", () => Results.Ok(new { version = ManagerUpdates.Current.ToString() })).AllowAnonymous();
+app.MapGet("/health/ready", (HttpContext context, ServerManager manager) =>
+    context.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip) &&
+    Environment.GetEnvironmentVariable("ARK_MANAGER_READY_TOKEN") is { Length: > 0 } nonce &&
+    string.Equals(context.Request.Headers["X-Ark-Manager-Ready"], nonce, StringComparison.Ordinal)
+        ? Results.Ok(new { version = ManagerUpdates.Current.ToString(), profiles = manager.Profiles().Count })
+        : Results.NotFound()).AllowAnonymous();
+app.MapGet("/tek-information/{id:guid}.json", (Guid id, ServerManager manager) =>
+    manager.PublishedTekInformation(id) is { } information ? Results.Json(information) : Results.NotFound()).AllowAnonymous();
 
 api.MapGet("/token", (HttpContext context, IAntiforgery antiforgery) => new
 {
@@ -232,14 +254,27 @@ api.MapPost("/steamcmd/setup", async (SteamTools tools, IHostApplicationLifetime
     return Results.Ok(new { path = tools.Detected() });
 });
 api.MapGet("/profiles", (ServerManager manager) => manager.Profiles());
+api.MapGet("/manager-update", (PanelUpdater updater) => new { status = updater.Status(), history = updater.History() });
+api.MapPost("/manager-update", (PanelUpdateRequest request, PanelUpdater updater) =>
+{
+    updater.Queue(request.Version, request.Rollback);
+    return Results.Accepted();
+});
 api.MapPost("/profiles", (ServerProfile profile, ServerManager manager) => manager.Save(profile));
+api.MapPost("/profiles/{id:guid}/duplicate", (Guid id, DuplicateProfileRequest request, ServerManager manager) => manager.Duplicate(id, request.Name));
 api.MapGet("/profiles/{id:guid}/export", (Guid id, ServerManager manager) =>
     Results.File(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(manager.Profile(id),
         new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web) { WriteIndented = true }),
         "application/json", $"ark-server-{id:N}.json"));
+api.MapGet("/profiles/{id:guid}/support", (Guid id, ServerManager manager, ScheduleStore schedules, SettingsCatalog catalog) =>
+    Results.File(SupportArchive.Create(id, manager, schedules, catalog), "application/zip", "ark-support.zip"));
 api.MapDelete("/profiles/{id:guid}", (Guid id, ServerManager manager) => { manager.Delete(id); return Results.NoContent(); });
 api.MapGet("/profiles/{id:guid}/launch", (Guid id, ServerManager manager) => manager.Preview(id));
 api.MapGet("/profiles/{id:guid}/status", (Guid id, ServerManager manager) => manager.Status(id));
+api.MapGet("/profiles/{id:guid}/tek-information", (Guid id, ServerManager manager) =>
+    new { metadata = manager.Profile(id).TekInformation, layout = manager.TekNativeLayout(id) });
+api.MapPut("/profiles/{id:guid}/tek-information", (Guid id, TekMetadataOptions metadata, ServerManager manager) =>
+    manager.Save(manager.Profile(id) with { TekInformation = metadata }).TekInformation);
 api.MapGet("/profiles/{id:guid}/query", async (Guid id, ServerManager manager, SteamQuery query, CancellationToken token) =>
 {
     if (manager.Status(id).Pid is null)
@@ -256,6 +291,16 @@ api.MapPut("/profiles/{id:guid}/ini/{kind}", (Guid id, string kind, ConfigFile f
 api.MapGet("/profiles/{id:guid}/schedules", (Guid id, ScheduleStore schedules) => schedules.List(id));
 api.MapPost("/profiles/{id:guid}/schedules", (Guid id, ScheduleRequest body, ScheduleStore schedules) =>
     schedules.Create(id, body.Operation, body.IntervalMinutes, body.FirstRun, body.Message, body.Weekdays, body.LocalTime, body.TimeZoneId));
+api.MapPost("/profiles/{id:guid}/schedules/{job:guid}/run", (Guid id, Guid job, ScheduleStore schedules) =>
+{
+    schedules.RequestRun(id, job, DateTimeOffset.UtcNow);
+    return Results.Accepted();
+});
+api.MapPut("/profiles/{id:guid}/schedules/{job:guid}/paused", (Guid id, Guid job, bool paused, ScheduleStore schedules) =>
+{
+    schedules.SetPaused(id, job, paused, DateTimeOffset.UtcNow);
+    return Results.NoContent();
+});
 api.MapDelete("/profiles/{id:guid}/schedules/{job:guid}", (Guid id, Guid job, ScheduleStore schedules) =>
 {
     schedules.Delete(id, job);
@@ -272,6 +317,16 @@ api.MapGet("/profiles/{id:guid}/metrics", (Guid id, ServerManager manager, Metri
 });
 api.MapGet("/profiles/{id:guid}/backups/{name}", (Guid id, string name, ServerManager manager) =>
     Results.File(manager.BackupArchive(id, name), "application/zip", name, enableRangeProcessing: true));
+api.MapDelete("/profiles/{id:guid}/backups/{name}", (Guid id, string name, ServerManager manager) =>
+{
+    manager.DeleteBackup(id, name);
+    return Results.NoContent();
+});
+api.MapDelete("/profiles/{id:guid}/world-snapshots/{name}", (Guid id, string name, ServerManager manager) =>
+{
+    manager.DeleteBackup(id, name, snapshot: true);
+    return Results.NoContent();
+});
 api.MapGet("/profiles/{id:guid}/log", (Guid id, ServerManager manager, CancellationToken token) => manager.ReadLogAsync(id, token));
 api.MapPost("/profiles/{id:guid}/operations/{operation}", (Guid id, Operation operation, string? argument,
     ServerManager manager, IHostApplicationLifetime lifetime) =>
@@ -299,6 +354,8 @@ static async Task Observe(Task task)
 public sealed record ConsoleRequest(string Command);
 public sealed record ImportRequest(string Json, string? Directory);
 public sealed record InstallationRequest(string Directory, string? Name, string? Map);
+public sealed record PanelUpdateRequest(string Version, bool Rollback = false);
+public sealed record DuplicateProfileRequest(string Name);
 public sealed record ScheduleRequest(Operation Operation, int IntervalMinutes, DateTimeOffset FirstRun, string? Message,
     DayOfWeek[]? Weekdays = null, TimeOnly? LocalTime = null, string? TimeZoneId = null);
 public partial class Program;

@@ -2,19 +2,19 @@
 <div class="wide">
     <div class="actions">
         <button @onclick="NewRule">@UiText["Add rule"]</button>
-        <label class="switch"><input type="checkbox" @bind="ShowRaw" /> Raw values</label>
+        <label class="switch"><input type="checkbox" @bind="ShowRaw" /> @PageText["Raw values"]</label>
     </div>
     @if (ShowRaw)
     {
-        <label>Values for @RuleKey
+        <label>@PageText.Format("Values for {0}", RuleKey)
             <textarea class="mono" rows="9" spellcheck="false" value="@string.Join("\n", Values)"
-                      @onchange="SetRaw" placeholder="One Unreal Engine value per line"></textarea>
+                      @onchange="SetRaw" placeholder="@PageText["One Unreal Engine value per line"]"></textarea>
         </label>
     }
     else if (Values.Count > 0)
     {
         <div class="table-wrap"><table>
-            <thead><tr><th>Rule</th><th>@UiText["Actions"]</th></tr></thead>
+            <thead><tr><th>@PageText["Rule"]</th><th>@UiText["Actions"]</th></tr></thead>
             <tbody>
                 @for (var index = 0; index < Values.Count; index++)
                 {
@@ -28,23 +28,23 @@
     }
     else
     {
-        <p class="empty">No rules configured.</p>
+        <p class="empty">@PageText["No rules configured."]</p>
     }
     @if (ScalarDraft is not null)
     {
         <div class="form-stack">
             @if (TransferRule)
             {
-                <label>Creature class<input @bind="ScalarDraft" /></label>
+                <label>@PageText["Creature class"]<input @bind="ScalarDraft" /></label>
                 <CatalogLookup Category="Creatures" Selected="identifier => ScalarDraft = identifier" />
             }
             else
             {
-                <label>@(RuleKey == "ExcludeItemIndices" ? "Item index" : "Engram points")<input type="number" min="0" step="1" @bind="ScalarDraft" /></label>
+                <label>@PageText[RuleKey == "ExcludeItemIndices" ? "Item index" : "Engram points"]<input type="number" min="0" step="1" @bind="ScalarDraft" /></label>
             }
             <div class="actions">
                 <button class="primary" @onclick="Save">@UiText["Apply rule"]</button>
-                <button @onclick="Cancel">Cancel</button>
+                <button @onclick="Cancel">@PageText["Cancel"]</button>
             </div>
         </div>
     }
@@ -54,22 +54,22 @@
             @foreach (var field in Fields)
             {
                 <div @key="field" class="form-stack">
-                    <label>Field name<input @bind="field.Name" /></label>
-                    <ArkNestedValue Label="Value" FieldName="@field.Name"
+                    <label>@PageText["Field name"]<input @bind="field.Name" /></label>
+                    <ArkNestedValue Label="@PageText["Value"]" FieldName="@field.Name"
                                     ItemCategory="@(field.Name == "ClassName" ? ClassCategory : null)" @bind-Value="field.Value" />
-                    <button @onclick="() => Fields.Remove(field)">Remove field</button>
+                    <button @onclick="() => Fields.Remove(field)">@PageText["Remove field"]</button>
                 </div>
             }
         </div>
         <div class="actions">
-            <button @onclick="() => Fields.Add(new())">Add field</button>
+            <button @onclick="() => Fields.Add(new())">@PageText["Add field"]</button>
             <button class="primary" @onclick="Save">@UiText["Apply rule"]</button>
-            <button @onclick="Cancel">Cancel</button>
+            <button @onclick="Cancel">@PageText["Cancel"]</button>
         </div>
     }
     @if (Error is not null)
     {
-        <p class="notice error" role="alert">@Error</p>
+        <p class="notice error" role="alert">@PageText[Error]</p>
     }
 </div>
 

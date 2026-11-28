@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json.Serialization;
 
 namespace ArkManager.Core;
 
@@ -22,7 +23,17 @@ public sealed record ServerProfile
     public string ClusterId { get; set; } = "";
     public string SaveDirectoryName { get; set; } = "";
     public string LaunchOptions { get; set; } = "";
+    public string TravelOptions { get; set; } = "";
+    public int? ImprintLimit { get; set; }
     public string SteamBranch { get; set; } = "";
+    public bool SurvivalOfTheFittest { get; set; }
+    public TekMetadataOptions? TekInformation { get; set; }
+    public const int SurvivalEvolvedApp = 346110;
+    public const int SurvivalEvolvedServerApp = 376030;
+    public const int SurvivalOfTheFittestApp = 407530;
+    public const int SurvivalOfTheFittestServerApp = 445400;
+    [JsonIgnore] public int GameAppId => SurvivalOfTheFittest ? SurvivalOfTheFittestApp : SurvivalEvolvedApp;
+    [JsonIgnore] public int DedicatedAppId => SurvivalOfTheFittest ? SurvivalOfTheFittestServerApp : SurvivalEvolvedServerApp;
     public bool AutoStart { get; set; }
     public bool Recover { get; set; }
     public ServerPriority Priority { get; set; }
@@ -52,14 +63,27 @@ public sealed record ServerProfile
             throw new ManagerException("Choose valid ports. The query port must differ from the game port and its adjacent port.");
         if (MaxPlayers is < 1 or > 1000 || RetainBackups is < 1 or > 365)
             throw new ManagerException("Player capacity must be 1–1000 and backup retention must be 1–365.");
+        if (ImprintLimit is < 0 or > 101)
+            throw new ManagerException("Enter an imprint limit between 0 and 101 percent or leave it blank.");
         if (!Enum.IsDefined(Priority) || CpuAffinityMask is null || CpuAffinityMask.Length > 16 ||
             (CpuAffinityMask.Length > 0 && (!ulong.TryParse(CpuAffinityMask, System.Globalization.NumberStyles.AllowHexSpecifier,
                 System.Globalization.CultureInfo.InvariantCulture, out var mask) || mask == 0)))
             throw new ManagerException("Select a valid process priority and enter a nonzero hexadecimal CPU mask or leave it blank.");
+        _ = LaunchSettings.ParseTravel(TravelOptions);
+        if (TekInformation is { } information)
+        {
+            if (information.InformationUrl is { Length: > 0 } url) TekMetadata.RequireUrl(url);
+            _ = TekMetadata.Parse(information.Json);
+            if (information.SharedProfileId is { } source && (source == Id || ClusterId.Length == 0))
+                throw new ManagerException("Select a different information profile in the same cluster.");
+            if (information.Enabled && SurvivalOfTheFittest)
+                throw new ManagerException("TEK Launcher information applies to Survival Evolved profiles.");
+        }
         if (LaunchOptions is null || LaunchOptions.Length > 4096 ||
             ExtraArguments().Any(arg => !Regex.IsMatch(arg, @"^-[a-zA-Z0-9]+(?:=[a-zA-Z0-9_.:,\-]+)?$") ||
                 Reserved.Contains(arg.Split('=')[0]) ||
-                (TotalConversionId.Length > 0 && arg.StartsWith("-TotalConversionMod=", StringComparison.OrdinalIgnoreCase))))
+                (TotalConversionId.Length > 0 && arg.StartsWith("-TotalConversionMod=", StringComparison.OrdinalIgnoreCase)) ||
+                (ImprintLimit.HasValue && arg.Split('=')[0].Equals("-imprintlimit", StringComparison.OrdinalIgnoreCase))))
             throw new ManagerException("Enter one supported server flag per line. Use the profile fields for ports, clusters and save paths.");
     }
 
@@ -67,7 +91,7 @@ public sealed record ServerProfile
     {
         "-server", "-game", "-nosteamclient", "-log", "-forcelogflush", "-port", "-multihome", "-queryport", "-rconport", "-clusterid", "-clusterdirOverride",
         "-altsavedirectoryname", "-ini", "-gameini", "-gameusersettingsini", "-savedir", "-userdir",
-        "-abslog", "-exec", "-execcmds", "-basedir", "-steamcmd", "-automanagedmods"
+        "-abslog", "-exec", "-execcmds", "-basedir", "-steamcmd", "-automanagedmods", "-twinfofileurl"
     };
 
     public IEnumerable<string> ExtraArguments() =>
@@ -88,7 +112,8 @@ public enum ServerPriority { Default, Idle, BelowNormal, Normal, AboveNormal, Hi
 public enum Operation
 {
     Install, Update, Validate, Start, Stop, Restart, ForceStop, Backup, Restore, InstallMods, Announce, UpdateAndRestart, BackupAndRestart, CheckUpdate,
-    RestoreWorldArchive, RestoreWorldSnapshot, OpenGameFirewall, RemoveGameFirewall
+    RestoreWorldArchive, RestoreWorldSnapshot, OpenGameFirewall, RemoveGameFirewall, RestartIfRunning, StopAndUpdate, ShutdownUpdateRestart, BackupLive,
+    RemoveMod
 }
 
 public sealed record ServerStatus(string State, int? Pid = null, long? MemoryBytes = null, double? Cpu = null);
@@ -97,7 +122,8 @@ public sealed record BackupInfo(string Name, DateTimeOffset Created, long Bytes)
 public sealed record WorldSnapshot(string Name, DateTimeOffset Updated, long Bytes);
 public sealed record Schedule(Guid Id, Guid ProfileId, Operation Operation, int IntervalMinutes, DateTimeOffset NextRun,
     string? Message = null, DateTimeOffset? LastRun = null, string? Result = null, ScheduleRun[]? History = null,
-    DayOfWeek[]? Weekdays = null, TimeOnly? LocalTime = null, string? TimeZoneId = null);
+    DayOfWeek[]? Weekdays = null, TimeOnly? LocalTime = null, string? TimeZoneId = null,
+    bool IsPaused = false, DateTimeOffset? RunRequestedAt = null);
 public sealed record ScheduleRun(DateTimeOffset At, string Result);
 public sealed record ModStatus(string Id, bool Installed);
 public sealed record Installation(bool ExecutablePresent, string? BuildId, IReadOnlyList<ModStatus> Mods);
@@ -105,6 +131,12 @@ public sealed record ConfigFile(string Text, string Version);
 
 public sealed class ManagerOptions
 {
+    public int LegacyBackupMinutes { get; set; } = 60;
+    public int LegacyUpdateMinutes { get; set; } = 60;
+    public int LiveBackupSaveDelaySeconds { get; set; } = 60;
+    public int ShutdownNoticeSeconds { get; set; }
+    public int ShutdownSaveDelaySeconds { get; set; }
+    public int ScheduledRestartGraceMinutes { get; set; }
     public string DataPath { get; set; } = "data";
     public string[] ServerRoots { get; set; } = [];
     public string[] AllowedServerExecutables { get; set; } = [];
@@ -112,8 +144,10 @@ public sealed class ManagerOptions
     public string? BackupPath { get; set; }
     public string? ClusterPath { get; set; }
     public string? GameDataPath { get; set; }
+    public string? LegacyLocalizationPath { get; set; }
     public string DefaultCulture { get; set; } = "en";
     public string? ReleaseManifestUrl { get; set; }
+    public string? PublicTekInformationBaseUrl { get; set; }
     public string? DiscordWebhookUrl { get; set; }
     public DiscordBotOptions DiscordBot { get; set; } = new();
     public SmtpOptions Smtp { get; set; } = new();

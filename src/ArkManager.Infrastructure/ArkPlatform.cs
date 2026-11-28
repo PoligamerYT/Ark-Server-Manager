@@ -59,6 +59,14 @@ public sealed class ArkPlatform : IArkPlatform
             travel += "?MultiHome=" + profile.ListenAddress;
         if (profile.SaveDirectoryName.Length > 0)
             travel += "?AltSaveDirectoryName=" + profile.SaveDirectoryName;
+        var travelOptions = LaunchSettings.ParseTravel(profile.TravelOptions);
+        if (profile.SurvivalOfTheFittest)
+        {
+            if (travelOptions.All(option => option.Key != "EvoEventInterval")) travel += "?EvoEventInterval=1";
+            if (travelOptions.All(option => option.Key != "RingStartTime")) travel += "?RingStartTime=1000";
+        }
+        foreach (var (key, value) in travelOptions)
+            travel += "?" + key + "=" + value;
         info.ArgumentList.Add(travel);
         info.ArgumentList.Add("-nosteamclient");
         info.ArgumentList.Add("-game");
@@ -67,6 +75,8 @@ public sealed class ArkPlatform : IArkPlatform
         info.ArgumentList.Add("-forcelogflush");
         if (profile.TotalConversionId.Length > 0)
             info.ArgumentList.Add("-TotalConversionMod=" + profile.TotalConversionId);
+        if (profile.ImprintLimit is int imprintLimit)
+            info.ArgumentList.Add("-imprintlimit=" + imprintLimit.ToString(CultureInfo.InvariantCulture));
         if (cluster is not null)
         {
             info.ArgumentList.Add("-clusterid=" + profile.ClusterId);
@@ -74,6 +84,8 @@ public sealed class ArkPlatform : IArkPlatform
         }
         foreach (var argument in profile.ExtraArguments())
             info.ArgumentList.Add(argument);
+        if (profile.TekInformation is { Enabled: true, InformationUrl.Length: > 0 } information)
+            info.ArgumentList.Add("-TWInfoFileUrl=" + TekMetadata.RequireUrl(information.InformationUrl).AbsoluteUri);
         if (OperatingSystem.IsLinux() && profile.CpuAffinityMask.Length > 0)
         {
             const string taskset = "/usr/bin/taskset";

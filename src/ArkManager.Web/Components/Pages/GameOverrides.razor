@@ -3,11 +3,11 @@
 @inject GameDataLibrary Library
 
 <details open>
-    <summary>Per-level stat multipliers</summary>
+    <summary>@PageText["Per-level stat multipliers"]</summary>
     <div class="settings-grid">
-        <label>Stat group
+        <label>@PageText["Stat group"]
             <select @bind="StatGroup">
-                @foreach (var group in Groups) { <option value="@group.Key">@group.Label</option> }
+                @foreach (var group in Groups) { <option value="@group.Key">@PageText[group.Label]</option> }
             </select>
         </label>
     </div>
@@ -16,20 +16,20 @@
         {
             var stat = Stats[index];
             var key = StatGroup + "[" + index + "]";
-            <label>@stat
+            <label>@PageText[stat]
                 <input type="number" step="@(StatGroup.StartsWith("Mutagen", StringComparison.Ordinal) ? "1" : "any")" value="@IniDocument.Get(Text, Section, key)"
-                       placeholder="Game default" @onchange="args => SetStat(key, args.Value?.ToString())" />
+                       placeholder="@PageText["Game default"]" @onchange="args => SetStat(key, args.Value?.ToString())" />
             </label>
         }
     </div>
 </details>
 
 <details open>
-    <summary>Engrams, spawn and item overrides</summary>
+    <summary>@PageText["Engrams, spawn and item overrides"]</summary>
     <div class="settings-grid">
-        <label>Override type
+        <label>@PageText["Override type"]
             <select @bind="OverrideKey">
-                @foreach (var entry in Overrides) { <option value="@entry.Key">@entry.Label</option> }
+                @foreach (var entry in Overrides) { <option value="@entry.Key">@PageText[entry.Label]</option> }
             </select>
         </label>
         <ArkRuleEditor @key="OverrideKey" RuleKey="@OverrideKey" Values="@IniDocument.GetValues(Text, Section, OverrideKey)"
@@ -42,7 +42,7 @@
     <div class="settings-grid">
         @foreach (var cap in ExperienceCaps)
         {
-            <label>@cap.Label
+            <label>@PageText[cap.Label]
                 <input type="number" min="0" step="1" value="@IniDocument.Get(Text, Section, cap.Key)"
                        placeholder="@ExperienceDefault(cap.Key)" @onchange="args => SetExperienceCap(cap.Key, args.Value?.ToString())" />
             </label>
@@ -53,7 +53,7 @@
 <details>
     <summary>@UiText["Procedural terrain"]</summary>
     <div class="settings-grid">
-        <label>Terrain property
+        <label>@PageText["Terrain property"]
             <select @bind="TerrainProperty">
                 @foreach (var field in ProceduralTerrain.Fields)
                 {
@@ -65,7 +65,7 @@
             var selected = ProceduralTerrain.Fields.First(field => field.Property == TerrainProperty);
             var terrain = IniDocument.Get(Text, Section, ProceduralTerrain.Key);
         }
-        <label>Terrain value
+        <label>@PageText["Terrain value"]
             <input @key="TerrainProperty" class="mono" value="@ProceduralTerrain.Value(terrain, selected.Key)"
                    placeholder="@(selected.Kind == TerrainKind.XY ? "(X=0,Y=0)" : selected.Kind == TerrainKind.XYZ ? "(X=1,Y=1,Z=1)" : null)"
                    @onchange="args => UpdateTerrain(selected, args.Value?.ToString())" />
@@ -75,7 +75,7 @@
 
 @if (Error is not null)
 {
-    <p class="notice error" role="alert">@Error</p>
+    <p class="notice error" role="alert">@PageText[Error]</p>
 }
 
 @code {
@@ -148,8 +148,8 @@
 
     private string ExperienceDefault(string key)
     {
-        try { return Library.ExperienceCap(key == "OverrideMaxExperiencePointsDino")?.ToString(CultureInfo.InvariantCulture) ?? "Game default"; }
-        catch (Exception exception) when (exception is ManagerException or IOException or System.Text.Json.JsonException) { return "Game default"; }
+        try { return Library.ExperienceCap(key == "OverrideMaxExperiencePointsDino")?.ToString(CultureInfo.InvariantCulture) ?? PageText["Game default"]; }
+        catch (Exception exception) when (exception is ManagerException or IOException or System.Text.Json.JsonException) { return PageText["Game default"]; }
     }
 
     private async Task SetExperienceCap(string key, string? value)

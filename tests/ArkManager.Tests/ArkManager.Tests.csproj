@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\ArkManager.Core\ArkManager.Core.csproj" />
     <ProjectReference Include="..\..\src\ArkManager.Infrastructure\ArkManager.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\ArkManager.Web\ArkManager.Web.csproj" />
   </ItemGroup>
 
   <ItemGroup>

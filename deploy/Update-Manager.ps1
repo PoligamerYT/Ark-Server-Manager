@@ -18,7 +18,7 @@ if (!$Manifest.IsAbsoluteUri -or $Manifest.Scheme -ne 'https' -or
 function Resolve-Directory([string]$path) {
     $full = [IO.Path]::TrimEndingDirectorySeparator((Resolve-Path -LiteralPath $path).ProviderPath)
     for ($item = Get-Item -LiteralPath $full -Force; $item; $item = $item.Parent) {
-        if (!$item.PSIsContainer -or $item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+        if ($item -isnot [IO.DirectoryInfo] -or $item.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
             throw "The update requires a real directory without linked parents: $full"
         }
     }
@@ -55,6 +55,8 @@ if (Test-Path -LiteralPath (Join-Path $active 'data')) {
     throw 'Move the release-local data directory outside the release before enabling upgrades.'
 }
 
+Set-Location -LiteralPath $parent
+[Environment]::CurrentDirectory = $parent
 $exe = Join-Path $active $(if ($IsWindows) { 'ArkManager.Web.exe' } else { 'ArkManager.Web' })
 $staged = "$active.staged"
 $journal = "$active.update-state.json"

@@ -61,6 +61,21 @@ internal static class LegacyManagerSettings
 
         if (old.TryGetValue("BackupPath", out var backup) && IsAbsolute(backup))
             result["BackupPath"] = backup;
+        if (old.TryGetValue("AutoBackup_BackupPeriod", out var backupPeriod) && int.TryParse(backupPeriod, out var backupMinutes) && backupMinutes is >= 1 and <= 525600)
+            result["LegacyBackupMinutes"] = backupMinutes;
+        if (old.TryGetValue("AutoUpdate_UpdatePeriod", out var updatePeriod) && int.TryParse(updatePeriod, out var updateMinutes) && updateMinutes is >= 1 and <= 525600)
+            result["LegacyUpdateMinutes"] = updateMinutes;
+        if (old.TryGetValue("ServerShutdown_WorldSaveDelay", out var delay) && int.TryParse(delay, out var seconds) && seconds is >= 0 and <= 600)
+        {
+            result["LiveBackupSaveDelaySeconds"] = seconds;
+            result["ShutdownSaveDelaySeconds"] = seconds;
+        }
+        if (old.TryGetValue("ServerShutdown_SendShutdownMessages", out var notices) && bool.TryParse(notices, out var send) && send &&
+            old.TryGetValue("ServerShutdown_GracePeriod", out var countdown) && int.TryParse(countdown, out var noticeMinutes) && noticeMinutes is >= 0 and <= 60)
+            result["ShutdownNoticeSeconds"] = noticeMinutes * 60;
+        if (old.TryGetValue("AutoRestart_EnabledGracePeriod", out var restartGrace) && bool.TryParse(restartGrace, out var enabled) && enabled &&
+            old.TryGetValue("AutoRestart_GracePeriod", out var grace) && int.TryParse(grace, out var graceMinutes) && graceMinutes is >= 0 and <= 525600)
+            result["ScheduledRestartGraceMinutes"] = graceMinutes;
         if (old.TryGetValue("DataDir", out var data) && IsAbsolute(data))
         {
             var separator = data.Contains('\\') ? "\\" : "/";

@@ -15,9 +15,11 @@ public sealed record LaunchPreview(string Executable, IReadOnlyList<string> Argu
 public sealed record OperationNotice(Guid ProfileId, string Profile, Operation Operation, bool Succeeded);
 
 public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamInstaller steam,
-    BackupStore backups, RconClient rcon, WorkshopInstaller workshop, MetricsHistory? metrics = null)
+    BackupStore backups, RconClient rcon, WorkshopInstaller workshop, MetricsHistory? metrics = null, WorkshopMetadata? workshopMetadata = null,
+    ManagerOptions? options = null)
 {
     private readonly object gate = new();
+    private bool panelMaintenance;
     private readonly Dictionary<Guid, ActiveOperation> operations = new();
     private readonly ConcurrentDictionary<Guid, ConcurrentQueue<Activity>> activity = new();
     private readonly ConcurrentDictionary<int, (DateTimeOffset At, TimeSpan Cpu, double Percent)> samples = new();
@@ -43,6 +45,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         {
             var all = LoadProfiles();
             var old = all.SingleOrDefault(item => item.Id == profile.Id);
+            ValidateSharedTekInformation(profile, all);
             EnsureIdle(profile.Id);
             if (old is not null)
             {
@@ -62,6 +65,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 ? storage.DefaultDirectory(profile.Id) : profile.Directory);
             profile.ExecutableOverride = storage.ApproveExecutable(profile.ExecutableOverride);
             _ = Executable(profile);
+            CheckInstalledEdition(profile, profile.Directory);
             foreach (var other in all.Where(item => item.Id != profile.Id))
             {
                 if (Storage.Within(profile.Directory, other.Directory) || Storage.Within(other.Directory, profile.Directory))
@@ -89,6 +93,38 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         }
     }
 
+    public ServerProfile Duplicate(Guid id, string name)
+    {
+        lock (gate)
+        {
+            var source = Profile(id);
+            EnsureIdle(id);
+            var configs = new[] { "Game", "GameUserSettings", "Engine" }
+                .Select(kind => (Kind: kind, Text: ReadConfig(id, kind).Text)).ToArray();
+            var duplicate = source with { Id = Guid.NewGuid(), Name = name, Directory = "", Revision = 0,
+                StartRequested = false, AutoStart = false, TekInformation = null };
+            duplicate.Validate();
+            duplicate.Directory = storage.ServerDirectory(storage.DefaultDirectory(duplicate.Id));
+            if (Directory.Exists(duplicate.Directory) || File.Exists(duplicate.Directory))
+                throw new ManagerException("The new profile directory is already in use.");
+            foreach (var (kind, config) in configs)
+            {
+                if (config.Length == 0) continue;
+                var text = kind == "GameUserSettings" ? ScrubPasswords(config) : config;
+                Storage.Write(IniPath(duplicate, kind), text);
+            }
+            return Save(duplicate);
+        }
+
+        static string ScrubPasswords(string ini)
+        {
+            foreach (var section in IniDocument.ReadSections(ini))
+                foreach (var key in section.Value.Keys.Where(key => key.Contains("Password", StringComparison.OrdinalIgnoreCase)))
+                    ini = IniDocument.Set(ini, section.Key, key, null);
+            return ini;
+        }
+    }
+
     public ServerProfile ImportInstallation(string directory, string? name, string? map)
     {
         var root = storage.ServerDirectory(directory);
@@ -106,6 +142,8 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             Name = !string.IsNullOrWhiteSpace(name) ? name :
                 IniDocument.Get(text, "SessionSettings", "SessionName")?.Trim('"') ?? Path.GetFileName(root),
             Directory = root,
+            SurvivalOfTheFittest = SteamInstaller.HasApp(root, ServerProfile.SurvivalOfTheFittestServerApp) &&
+                !SteamInstaller.HasApp(root, ServerProfile.SurvivalEvolvedServerApp),
             Map = !string.IsNullOrWhiteSpace(map) ? map : worlds.Length == 1 ? worlds[0]! : "TheIsland",
             GamePort = Number("SessionSettings", "Port", 7777),
             QueryPort = Number("SessionSettings", "QueryPort", 27015),
@@ -145,6 +183,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             Directory = string.IsNullOrWhiteSpace(directory) ? String("InstallDirectory", "") : directory,
             Map = map.LastOrDefault() ?? "TheIsland",
             MapWorkshopId = mapWorkshop,
+            SurvivalOfTheFittest = IsTrue("SOTF_Enabled"),
             TotalConversionId = String("TotalConversionModId", ""),
             ProceduralMapName = procedural ? String("PGM_Name", "PGARK") : "",
             GamePort = Number("ServerPort", 7777),
@@ -160,7 +199,11 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             CpuAffinityMask = legacy.TryGetProperty("ProcessAffinity", out var affinity) &&
                 ulong.TryParse(affinity.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var mask) &&
                 mask > 0 ? mask.ToString("X", CultureInfo.InvariantCulture) : "",
-            LaunchOptions = LegacyArguments()
+            LaunchOptions = LegacyArguments(),
+            TravelOptions = LegacyTravel(),
+            ImprintLimit = LegacyImprintLimit(),
+            AutoStart = IsTrue("EnableAutoStart"),
+            Recover = IsTrue("AutoRestartIfShutdown")
         });
 
         string Branch()
@@ -170,10 +213,70 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 ? name : "";
         }
 
+        bool IsTrue(string key) => legacy.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
+
+        int? LegacyImprintLimit()
+        {
+            if (!legacy.TryGetProperty("Imprintlimit", out var value)) return null;
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                if (!value.TryGetProperty("HasValue", out var enabled) || enabled.ValueKind != JsonValueKind.True ||
+                    !value.TryGetProperty("Value", out var unwrapped)) return null;
+                value = unwrapped;
+            }
+            return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var limit) ? limit : null;
+        }
+
+        string LegacyTravel()
+        {
+            var options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var setting in LaunchSettings.Travel)
+            {
+                if (setting.Name == "ServerAutoForceRespawnWildDinosInterval" && !IsTrue("EnableServerAutoForceRespawnWildDinosInterval"))
+                    continue;
+                if (setting.Name is "EvoEventInterval" or "RingStartTime" && !IsTrue("SOTF_Enabled"))
+                    continue;
+                var key = setting.Name is "EvoEventInterval" or "RingStartTime" ? "SOTF_" + setting.Name : setting.Name;
+                if (!legacy.TryGetProperty(key, out var member))
+                    continue;
+                if (member.ValueKind == JsonValueKind.Object)
+                {
+                    if (!member.TryGetProperty("HasValue", out var active) || active.ValueKind != JsonValueKind.True ||
+                        !member.TryGetProperty("Value", out var stored))
+                        continue;
+                    member = stored;
+                }
+                if (setting.Name is "NewYear1UTC" or "NewYear2UTC" && member.ValueKind == JsonValueKind.String &&
+                    DateTimeOffset.TryParse(member.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var date))
+                {
+                    if (date.ToUnixTimeSeconds() >= 0)
+                        options[key] = date.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+                    continue;
+                }
+                if (LaunchSettings.Normalize(setting, member.ToString()) is { } value)
+                    options[setting.Name] = value;
+            }
+
+            var additional = String("AdditionalArgs", "");
+            var separator = additional.IndexOfAny([' ', '\t', '\r', '\n']);
+            if (separator >= 0)
+                additional = additional[..separator];
+            if (additional.StartsWith('?'))
+                foreach (var assignment in additional.Split('?', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var (name, value) = LaunchSettings.SplitTravel(assignment);
+                    var setting = LaunchSettings.Travel.FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    if (setting is not null && LaunchSettings.Normalize(setting, value) is { } normalized)
+                        options[setting.Name] = normalized;
+                }
+            return string.Join(Environment.NewLine, options.Select(option => option.Key + "=" + option.Value));
+        }
+
         string LegacyArguments()
         {
             var switches = LaunchSettings.Switches.Where(setting => setting.LegacyProperty.Length > 0 &&
-                legacy.TryGetProperty(setting.LegacyProperty, out var value) && value.ValueKind == JsonValueKind.True)
+                (!setting.LegacyProperty.StartsWith("SOTF_", StringComparison.Ordinal) || IsTrue("SOTF_Enabled")) &&
+                IsTrue(setting.LegacyProperty))
                 .Select(setting => setting.Argument).ToList();
             if (legacy.TryGetProperty("UseBattlEye", out var battleye) && battleye.ValueKind == JsonValueKind.False)
                 switches.Add("-NoBattlEye");
@@ -194,6 +297,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
     {
         lock (gate)
         {
+            if (panelMaintenance) throw new ManagerException("The web panel is preparing to restart.");
             var profile = Profile(id);
             EnsureIdle(id);
             var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -226,6 +330,21 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         }
     }
 
+    public void BeginPanelMaintenance()
+    {
+        lock (gate)
+        {
+            if (operations.Count != 0 || panelMaintenance)
+                throw new ManagerException("Wait for the current server operations to finish before updating the panel.");
+            panelMaintenance = true;
+        }
+    }
+
+    public void CancelPanelMaintenance()
+    {
+        lock (gate) panelMaintenance = false;
+    }
+
     public event Action<OperationNotice>? OperationFinished;
 
     public bool CancelOperation(Guid id)
@@ -242,7 +361,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
     }
 
     public static bool CanCancel(Operation operation) => operation is Operation.Install or Operation.Update or Operation.Validate or
-        Operation.Backup or Operation.Restore or Operation.RestoreWorldArchive or Operation.RestoreWorldSnapshot or
+        Operation.Backup or Operation.BackupLive or Operation.Restore or Operation.RestoreWorldArchive or Operation.RestoreWorldSnapshot or
         Operation.InstallMods or Operation.CheckUpdate;
 
     public LaunchPreview Preview(Guid id)
@@ -250,38 +369,55 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         var profile = Profile(id);
         var executable = Executable(profile);
         var cluster = profile.ClusterId.Length > 0 ? storage.Cluster(profile.ClusterId) : null;
-        var command = platform.GameCommand(executable, ResolveMap(profile), cluster);
+        var command = platform.GameCommand(executable, ResolveLaunchProfile(profile), cluster);
         return new(command.FileName, command.ArgumentList.ToArray());
     }
 
     public ServerStatus Status(Guid id)
     {
         lock (gate)
+            return ReadStatus(Profile(id));
+    }
+
+    public IReadOnlyList<(ServerProfile Profile, ServerStatus Status)> AllStatuses()
+    {
+        lock (gate)
+            return LoadProfiles().Select(profile => (profile, ReadStatus(profile))).ToArray();
+    }
+
+    private ServerStatus ReadStatus(ServerProfile profile)
+    {
+        using var process = Locate(profile);
+        var state = operations.TryGetValue(profile.Id, out var operation) ? operation.Kind.ToString() :
+            process is not null ? "Running" :
+            File.Exists(Executable(profile)) ? "Stopped" : "Not installed";
+        if (process is null)
+            return new(state);
+        try
         {
-            var profile = Profile(id);
-            using var process = Locate(profile);
-            var state = operations.TryGetValue(id, out var operation) ? operation.Kind.ToString() :
-                process is not null ? "Running" :
-                File.Exists(Executable(profile)) ? "Stopped" : "Not installed";
-            if (process is null)
-                return new(state);
-            try
+            var now = DateTimeOffset.UtcNow;
+            var cpu = process.TotalProcessorTime;
+            var sample = samples.GetOrAdd(process.Id, (now, cpu, 0));
+            if (now - sample.At >= TimeSpan.FromSeconds(1))
             {
-                var now = DateTimeOffset.UtcNow;
-                var cpu = process.TotalProcessorTime;
-                var sample = samples.GetOrAdd(process.Id, (now, cpu, 0));
-                if (now - sample.At >= TimeSpan.FromSeconds(1))
-                {
-                    var percent = (cpu - sample.Cpu).TotalMilliseconds / (now - sample.At).TotalMilliseconds /
-                        Environment.ProcessorCount * 100;
-                    sample = (now, cpu, Math.Clamp(percent, 0, 100));
-                    samples[process.Id] = sample;
-                }
-                return new(state, process.Id, process.WorkingSet64, sample.Percent);
+                var percent = (cpu - sample.Cpu).TotalMilliseconds / (now - sample.At).TotalMilliseconds /
+                    Environment.ProcessorCount * 100;
+                sample = (now, cpu, Math.Clamp(percent, 0, 100));
+                samples[process.Id] = sample;
             }
-            catch (InvalidOperationException) { return new(state); }
-            catch (System.ComponentModel.Win32Exception) { return new(state); }
+            return new(state, process.Id, process.WorkingSet64, sample.Percent);
         }
+        catch (InvalidOperationException) { return new(state); }
+        catch (System.ComponentModel.Win32Exception) { return new(state); }
+    }
+
+    public bool StartedWithin(Guid id, TimeSpan window)
+    {
+        using var process = Locate(Profile(id));
+        if (process is null) return false;
+        try { return DateTime.UtcNow - process.StartTime.ToUniversalTime() < window; }
+        catch (InvalidOperationException) { return false; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
     }
 
     public Installation Inspect(Guid id)
@@ -289,7 +425,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         var profile = Profile(id);
         var root = Root(profile);
         var ids = WorkshopItems(profile);
-        return new(File.Exists(platform.ServerExecutable(root)), SteamInstaller.BuildId(root),
+        return new(File.Exists(Executable(profile)), SteamInstaller.BuildId(root, profile.DedicatedAppId),
             ids.Select(mod => new ModStatus(mod, workshop.Installed(root, mod))).ToArray());
     }
 
@@ -376,11 +512,95 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         return resolved;
     }
 
+    private ServerProfile ResolveLaunchProfile(ServerProfile profile)
+    {
+        var resolved = ResolveMap(profile);
+        if (resolved.TekInformation is { Enabled: true, Publish: true, InformationUrl: null or "" } metadata)
+        {
+            if (options?.PublicTekInformationBaseUrl is not { Length: > 0 } address)
+                throw new ManagerException("Set the public TEK metadata base URL on the host or use an external metadata URL.");
+            var uri = TekMetadata.RequireUrl(address);
+            if (uri.Query.Length != 0) throw new ManagerException("The public TEK metadata base URL cannot contain a query.");
+            resolved = resolved with { TekInformation = metadata with { InformationUrl = $"{uri.AbsoluteUri.TrimEnd('/')}/tek-information/{profile.Id:D}.json" } };
+        }
+        if (LaunchSettings.ParseTravel(resolved.TravelOptions).Any(option => option.Key == "ClampItemStats"))
+            return resolved;
+        var sections = IniDocument.ReadSections(ReadConfig(profile.Id, "Game").Text);
+        if (sections.TryGetValue("/Script/ShooterGame.ShooterGameMode", out var values) &&
+            Enumerable.Range(0, 8).Any(index => values.TryGetValue($"ItemStatClamps[{index}]", out var value) &&
+                int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var clamp) && clamp >= 0))
+            return resolved with { TravelOptions = resolved.TravelOptions + "\nClampItemStats=True" };
+        return resolved;
+    }
+
+    public System.Text.Json.Nodes.JsonObject? PublishedTekInformation(Guid id)
+    {
+        if (string.IsNullOrWhiteSpace(options?.PublicTekInformationBaseUrl)) return null;
+        var all = Profiles();
+        var profile = all.FirstOrDefault(item => item.Id == id);
+        if (profile?.TekInformation is not { Enabled: true, Publish: true } info) return null;
+        var source = all.FirstOrDefault(item => item.Id == info.SharedProfileId && item.Id != id && item.ClusterId == profile.ClusterId);
+        return TekMetadata.PublicDocument(info.Json, source?.TekInformation?.Json);
+    }
+
+    private static void ValidateSharedTekInformation(ServerProfile profile, IReadOnlyList<ServerProfile> all)
+    {
+        if (profile.TekInformation?.SharedProfileId is { } id)
+        {
+            var source = all.FirstOrDefault(item => item.Id == id && item.ClusterId == profile.ClusterId);
+            if (source?.TekInformation is not { SharedProfileId: null } shared)
+                throw new ManagerException("Select a source in the same cluster that has its own information.");
+            var ownName = TekMetadata.Parse(profile.TekInformation.Json)["ClusterName"]?.GetValue<string>();
+            var sharedName = TekMetadata.Parse(shared.Json)["ClusterName"]?.GetValue<string>();
+            if (ownName is not null && sharedName is not null && ownName != sharedName)
+                throw new ManagerException("The cluster name conflicts with the shared information profile.");
+        }
+    }
+
+    public string TekNativeLayout(Guid id)
+    {
+        var profile = Profile(id);
+        if (profile.SurvivalOfTheFittest || System.Runtime.InteropServices.RuntimeInformation.OSArchitecture != System.Runtime.InteropServices.Architecture.X64)
+            return "Upstream documents x64 Survival Evolved only.";
+        var root = Root(profile);
+        var binaries = Path.GetDirectoryName(platform.ServerExecutable(root))!;
+        var windows = OperatingSystem.IsWindows();
+        var library = windows ? Path.Combine(root, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64", "steam_api64.dll")
+            : Path.Combine(binaries, "libsteam_api.so");
+        var companion = Path.Combine(binaries, windows ? "steam_api64_o.dll" : "libsteam_api_o.so");
+        return (File.Exists(Storage.SafePath(library)), File.Exists(Storage.SafePath(companion))) switch
+        {
+            (true, true) => "Both libraries are present. Native wrapper identity and version are unverified.",
+            (true, false) => "Only the normal Steam library path is populated.",
+            (false, true) => "The primary Steam library is missing. The companion file is present.",
+            _ => "The Steam library paths are empty."
+        };
+    }
+
     public string BackupArchive(Guid id, string name)
     {
         if (!Backups(id).Any(backup => backup.Name == name))
             throw new ManagerException("The selected backup was not found.");
         return Storage.SafePath(Path.Combine(storage.Backups(id), name));
+    }
+
+    public void DeleteBackup(Guid id, string name, bool snapshot = false)
+    {
+        lock (gate)
+        {
+            var profile = Profile(id);
+            EnsureIdle(id);
+            if (snapshot)
+            {
+                RequireStopped(profile);
+                if (!WorldSnapshots(id).Any(world => world.Name == name))
+                    throw new ManagerException("The selected world snapshot was not found.");
+                File.Delete(Storage.SafePath(Path.Combine(Saved(profile), BackupStore.SaveFolder(profile), name)));
+            }
+            else
+                File.Delete(BackupArchive(id, name));
+            Report(id, snapshot ? "Deleted world snapshot " + name : "Deleted backup archive " + name);
+        }
     }
 
     public ConfigFile ReadConfig(Guid id, string kind)
@@ -457,11 +677,20 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             case Operation.Stop:
             case Operation.ForceStop:
             case Operation.Restart:
-                if (operation != Operation.Restart)
-                    SetIntent(profile.Id, false);
                 await StopAsync(profile, operation == Operation.ForceStop, token);
                 if (operation == Operation.Restart)
                     Start(profile);
+                else
+                    SetIntent(profile.Id, false);
+                return;
+            case Operation.RestartIfRunning:
+                using (var running = Locate(profile))
+                {
+                    if (running is null)
+                        return;
+                    await StopAsync(profile, false, token);
+                    Start(profile);
+                }
                 return;
             case Operation.CheckUpdate:
                 await CheckUpdateAsync(profile, report, token);
@@ -470,9 +699,13 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             case Operation.Update:
             case Operation.Validate:
                 RequireStopped(profile);
-                await steam.RunAsync(Root(profile), profile.SteamBranch, operation == Operation.Validate, report, token);
+                var installRoot = Root(profile);
+                CheckInstalledEdition(profile, installRoot);
+                await steam.RunAsync(installRoot, profile.SteamBranch, operation == Operation.Validate, report, token, profile.DedicatedAppId);
                 return;
             case Operation.UpdateAndRestart:
+            case Operation.StopAndUpdate:
+            case Operation.ShutdownUpdateRestart:
             case Operation.BackupAndRestart:
                 await CycleAsync(profile, operation, report, token);
                 return;
@@ -480,6 +713,20 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 RequireStopped(profile);
                 BackupStore.Recover(Saved(profile));
                 await backups.CreateAsync(profile, Saved(profile), report, token);
+                return;
+            case Operation.BackupLive:
+                using (var running = Locate(profile))
+                {
+                    if (running is not null)
+                    {
+                        report("Saving the live world through RCON", null);
+                        await SendRcon(profile, "SaveWorld", token);
+                        await Task.Delay(storage.LiveBackupSaveDelay, token);
+                    }
+                    else
+                        BackupStore.Recover(Saved(profile));
+                    await backups.CreateAsync(profile, Saved(profile), report, token);
+                }
                 return;
             case Operation.Restore:
                 RequireStopped(profile);
@@ -497,7 +744,11 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 if (!File.Exists(platform.ServerExecutable(root)))
                     throw new ManagerException("Install the ARK dedicated server before installing mods.");
                 var ids = WorkshopItems(profile);
-                await workshop.InstallAsync(root, ids, report, token);
+                await workshop.InstallAsync(root, ids, report, token, profile.GameAppId);
+                return;
+            case Operation.RemoveMod:
+                RequireStopped(profile);
+                RemoveInstalledMod(profile, argument);
                 return;
             case Operation.OpenGameFirewall:
             case Operation.RemoveGameFirewall:
@@ -518,8 +769,8 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
 
     private async Task<bool> CheckUpdateAsync(ServerProfile profile, Action<string, int?> report, CancellationToken token)
     {
-        var installed = SteamInstaller.BuildId(Root(profile));
-        var available = await steam.LatestBuildAsync(profile.SteamBranch, token);
+        var installed = SteamInstaller.BuildId(Root(profile), profile.DedicatedAppId);
+        var available = await steam.LatestBuildAsync(profile.SteamBranch, token, profile.DedicatedAppId);
         if (installed == available)
         {
             report("Dedicated server is on build " + available, null);
@@ -529,17 +780,57 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         return true;
     }
 
+    private void RemoveInstalledMod(ServerProfile profile, string? id)
+    {
+        if (WorkshopInstaller.Parse(id) is not [var mod] || mod != id || mod == profile.MapWorkshopId || mod == profile.TotalConversionId)
+            throw new ManagerException("Select one Workshop mod. Change the profile map or total conversion before removing its files.");
+        var root = Root(profile);
+        var mods = Path.Combine(root, "ShooterGame", "Content", "Mods");
+        var folder = Storage.SafePath(Path.Combine(mods, mod));
+        var descriptor = Storage.SafePath(folder + ".mod");
+        if (!Directory.Exists(folder) && !File.Exists(descriptor)) throw new ManagerException("No installed files were found for this mod.");
+        var retired = Storage.SafePath(Path.Combine(root, "manager-removed-mods", mod + "-" + Guid.NewGuid().ToString("N")));
+        var config = ReadConfig(profile.Id, "GameUserSettings").Text;
+        var current = WorkshopInstaller.Parse(IniDocument.Get(config, "ServerSettings", "ActiveMods"));
+        var remaining = current.Where(item => item != mod).ToArray();
+        var path = IniPath(profile, "GameUserSettings");
+        Directory.CreateDirectory(retired);
+        var movedFolder = Path.Combine(retired, mod);
+        var movedDescriptor = movedFolder + ".mod";
+        try
+        {
+            if (Directory.Exists(folder)) Directory.Move(folder, movedFolder);
+            if (File.Exists(descriptor)) File.Move(descriptor, movedDescriptor);
+            if (current.Length != remaining.Length)
+                Storage.Write(path, IniDocument.Set(config, "ServerSettings", "ActiveMods", remaining.Length == 0 ? null : string.Join(",", remaining)), ExistingEncoding(path));
+        }
+        catch
+        {
+            if (File.Exists(movedDescriptor)) File.Move(movedDescriptor, descriptor);
+            if (Directory.Exists(movedFolder)) Directory.Move(movedFolder, folder);
+            throw;
+        }
+    }
+
     private async Task CycleAsync(ServerProfile profile, Operation operation, Action<string, int?> report,
         CancellationToken token)
     {
-        if (operation == Operation.UpdateAndRestart && !await CheckUpdateAsync(profile, report, token))
-            return;
+        var shutdownUpdate = operation is Operation.StopAndUpdate or Operation.ShutdownUpdateRestart;
+        var root = Root(profile);
+        var updateGame = shutdownUpdate;
+        string[] mods = shutdownUpdate ? WorkshopItems(profile) : [];
+        if (operation == Operation.UpdateAndRestart)
+        {
+            updateGame = await CheckUpdateAsync(profile, report, token);
+            mods = await OutdatedWorkshopItemsAsync(profile, report, token);
+            if (!updateGame && mods.Length == 0)
+                return;
+        }
         using var process = Locate(profile);
         if (process is not null)
-        {
-            SetIntent(profile.Id, false);
             await StopAsync(profile, false, token);
-        }
+        if (process is not null || shutdownUpdate)
+            SetIntent(profile.Id, false);
 
         if (operation == Operation.BackupAndRestart)
         {
@@ -556,16 +847,53 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         }
         else
         {
-            await steam.RunAsync(Root(profile), profile.SteamBranch, false, report, token);
-            if (process is not null)
+            if (updateGame)
+            {
+                CheckInstalledEdition(profile, root);
+                await steam.RunAsync(root, profile.SteamBranch, shutdownUpdate, report, token, profile.DedicatedAppId);
+            }
+            if (mods.Length > 0)
+                await workshop.InstallAsync(root, mods, report, token, profile.GameAppId);
+            if (operation == Operation.ShutdownUpdateRestart || operation == Operation.UpdateAndRestart && process is not null)
                 Start(profile);
         }
+    }
+
+    private async Task<string[]> OutdatedWorkshopItemsAsync(ServerProfile profile, Action<string, int?> report, CancellationToken token)
+    {
+        var ids = WorkshopItems(profile);
+        if (ids.Length == 0) return [];
+        var root = Root(profile);
+        var published = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        if (workshopMetadata is not null)
+        {
+            foreach (var batch in ids.Chunk(200))
+            {
+                foreach (var detail in await workshopMetadata.ReadAsync(batch, token))
+                {
+                    if (detail.AppId == profile.GameAppId && detail.Updated is { } date)
+                        published[detail.Id] = date;
+                }
+            }
+        }
+        var outdated = ids.Where(id => workshop.InstalledAt(root, id) is not { } installed ||
+            published.TryGetValue(id, out var updated) && updated > installed).ToArray();
+        if (outdated.Length > 0)
+            report($"Workshop updates available for {outdated.Length} item(s)", null);
+        return outdated;
     }
 
     private void Start(ServerProfile profile)
     {
         lock (gate)
             Launch(profile);
+    }
+
+    private static void CheckInstalledEdition(ServerProfile profile, string root)
+    {
+        var otherApp = profile.SurvivalOfTheFittest ? ServerProfile.SurvivalEvolvedServerApp : ServerProfile.SurvivalOfTheFittestServerApp;
+        if (!SteamInstaller.HasApp(root, profile.DedicatedAppId) && SteamInstaller.HasApp(root, otherApp))
+            throw new ManagerException("This directory belongs to the other ARK edition. Use a different installation directory.");
     }
 
     private void Launch(ServerProfile profile)
@@ -583,11 +911,12 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             using var process = Locate(other);
             lock (gate)
             {
-                if (process is not null || (operations.TryGetValue(other.Id, out var op) && op.Kind is Operation.Start or Operation.Restart or Operation.UpdateAndRestart or Operation.BackupAndRestart))
+                if (process is not null || (operations.TryGetValue(other.Id, out var op) && op.Kind is Operation.Start or Operation.Restart or Operation.RestartIfRunning or Operation.UpdateAndRestart or Operation.ShutdownUpdateRestart or Operation.BackupAndRestart))
                     throw new ManagerException("A running or starting profile uses one of these ports.");
             }
         }
         var root = Root(profile);
+        CheckInstalledEdition(profile, root);
         BackupStore.Recover(Saved(profile));
         _ = storage.ApproveExecutable(profile.ExecutableOverride);
         var executable = Executable(profile);
@@ -597,7 +926,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         if (cluster is not null)
             Directory.CreateDirectory(cluster);
         LocalAddress(profile);
-        var command = platform.GameCommand(executable, ResolveMap(profile), cluster);
+        var command = platform.GameCommand(executable, ResolveLaunchProfile(profile), cluster);
         if (profile.ProceduralMapName.Length > 0)
         {
             const string section = "/Script/ShooterGame.ShooterGameMode";
@@ -654,7 +983,20 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             return;
         }
 
-        await SendRcon(profile, "SaveWorld", token);
+        var notice = storage.ShutdownNotice;
+        foreach (var remaining in new[] { notice.TotalSeconds, 60, 30, 10 }.Distinct().Where(seconds => seconds > 0 && seconds <= notice.TotalSeconds))
+        {
+            var until = TimeSpan.FromSeconds(remaining);
+            await Task.Delay(notice - until, token);
+            await SendRcon(profile, "Broadcast Server shutdown in " + (int)remaining + " seconds.", token);
+            notice = until;
+        }
+        await Task.Delay(notice, token);
+        if (!profile.SurvivalOfTheFittest)
+        {
+            await SendRcon(profile, "SaveWorld", token);
+            await Task.Delay(storage.ShutdownSaveDelay, token);
+        }
         try
         {
             await SendRcon(profile, "DoExit", token);

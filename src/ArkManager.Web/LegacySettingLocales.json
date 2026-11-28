@@ -1,0 +1,1070 @@
+{
+  "ServerName": [
+    "ServerSettings_ServerNameLabel",
+    "ServerSettings_ServerNameTooltip"
+  ],
+  "ServerPassword": [
+    "ServerSettings_ServerPasswordLabel",
+    "ServerSettings_ServerPasswordTooltip"
+  ],
+  "AdminPassword": [
+    "ServerSettings_AdminPasswordLabel",
+    "ServerSettings_AdminPasswordTooltip"
+  ],
+  "SpectatorPassword": [
+    "ServerSettings_SpectatorPasswordLabel",
+    "ServerSettings_SpectatorPasswordTooltip"
+  ],
+  "ServerPort": [
+    "ServerSettings_ServerPortLabel",
+    "ServerSettings_ServerPortTooltip"
+  ],
+  "QueryPort": [
+    "ServerSettings_QueryPortLabel",
+    "ServerSettings_QueryPortTooltip"
+  ],
+  "ServerIP": [
+    "ServerSettings_LocalIPLabel",
+    "ServerSettings_LocalIPTooltip"
+  ],
+  "BanListURL": [
+    null,
+    "ServerSettings_BanListTooltip"
+  ],
+  "CustomDynamicConfigUrl": [
+    null,
+    "ServerSettings_CustomDynamicConfigUrlTooltip"
+  ],
+  "CustomLiveTuningUrl": [
+    null,
+    "ServerSettings_CustomLiveTuningUrlTooltip"
+  ],
+  "MaxPlayers": [
+    "ServerSettings_MaxPlayersLabel",
+    "ServerSettings_MaxPlayersTooltip"
+  ],
+  "RCONEnabled": [
+    "ServerSettings_RCONEnabledLabel",
+    "ServerSettings_RCONEnabledTooltip"
+  ],
+  "RCONPort": [
+    "ServerSettings_RCONPortLabel",
+    "ServerSettings_RCONPortTooltip"
+  ],
+  "RCONServerGameLogBuffer": [
+    "ServerSettings_RCONLogBufferLabel",
+    "ServerSettings_RCONLogBufferTooltip"
+  ],
+  "AdminLogging": [
+    "ServerSettings_LogAdminChatLabel",
+    "ServerSettings_LogAdminChatTooltip"
+  ],
+  "ExtinctionEventTimeInterval": [
+    "ServerSettings_ExtinctionEventTimeIntervalLabel",
+    "ServerSettings_ExtinctionEventTimeIntervalTooltip"
+  ],
+  "ExtinctionEventUTC": [
+    null,
+    "ServerSettings_ExtinctionEventUTCTooltip"
+  ],
+  "AutoSavePeriodMinutes": [
+    "ServerSettings_AutoSavesPeriodLabel",
+    "ServerSettings_AutoSavesPeriodTooltip"
+  ],
+  "MOTD": [
+    "ServerSettings_MOTDLabel",
+    "ServerSettings_MOTDTooltip"
+  ],
+  "MOTDDuration": [
+    "ServerSettings_MOTDDurationLabel",
+    "ServerSettings_MOTDDurationTooltip"
+  ],
+  "MaxTribeLogs": [
+    "ServerSettings_MaxTribeLogsLabel",
+    "ServerSettings_MaxTribeLogsTooltip"
+  ],
+  "TribeLogDestroyedEnemyStructures": [
+    "ServerSettings_TribeLogDestroyedEnemyStructuresLabel",
+    "ServerSettings_TribeLogDestroyedEnemyStructuresTooltip"
+  ],
+  "AllowHideDamageSourceFromLogs": [
+    "ServerSettings_AllowHideDamageSourceFromLogsLabel",
+    "ServerSettings_AllowHideDamageSourceFromLogsTooltip"
+  ],
+  "BadWordListURL": [
+    "ServerSettings_BadWordListURLLabel",
+    "ServerSettings_BadWordListURLTooltip"
+  ],
+  "BadWordWhiteListURL": [
+    "ServerSettings_BadWordWhiteListURLLabel",
+    "ServerSettings_BadWordWhiteListURLTooltip"
+  ],
+  "FilterTribeNames": [
+    "ServerSettings_FilterTribeNamesLabel",
+    "ServerSettings_FilterTribeNamesTooltip"
+  ],
+  "FilterCharacterNames": [
+    "ServerSettings_FilterCharacterNamesLabel",
+    "ServerSettings_FilterCharacterNamesTooltip"
+  ],
+  "FilterChat": [
+    "ServerSettings_FilterChatLabel",
+    "ServerSettings_FilterChatTooltip"
+  ],
+  "AllowSharedConnections": [
+    "ServerSettings_AllowSharedConnectionsLabel",
+    "ServerSettings_AllowSharedConnectionsTooltip"
+  ],
+  "EnableHardcore": [
+    "ServerSettings_EnableHardcoreLabel",
+    "ServerSettings_EnableHardcoreTooltip"
+  ],
+  "EnablePVP": [
+    "ServerSettings_EnablePvPLabel",
+    "ServerSettings_EnablePvPTooltip"
+  ],
+  "EnableCreativeMode": [
+    "ServerSettings_EnableCreativeModeLabel",
+    "ServerSettings_EnableCreativeModeTooltip"
+  ],
+  "AllowCaveBuildingPvE": [
+    "ServerSettings_EnablePvECaveBuildingLabel",
+    "ServerSettings_EnablePvECaveBuildingTooltip"
+  ],
+  "DisableFriendlyFirePvP": [
+    "ServerSettings_DisablePvPFriendlyFireLabel",
+    "ServerSettings_DisablePvPFriendlyFireTooltip"
+  ],
+  "DisableFriendlyFirePvE": [
+    "ServerSettings_DisablePvEFriendlyFireLabel",
+    "ServerSettings_DisablePvEFriendlyFireTooltip"
+  ],
+  "AllowCaveBuildingPvP": [
+    "ServerSettings_AllowCaveBuildingPvPLabel",
+    "ServerSettings_AllowCaveBuildingPvPTooltip"
+  ],
+  "DisableLootCrates": [
+    "ServerSettings_DisableLootCratesLabel",
+    "ServerSettings_DisableLootCratesTooltip"
+  ],
+  "EnableExtraStructurePreventionVolumes": [
+    "ServerSettings_EnableExtraStructurePreventionVolumesLabel",
+    "ServerSettings_EnableExtraStructurePreventionVolumesTooltip"
+  ],
+  "UseSingleplayerSettings": [
+    "ServerSettings_UseSingleplayerSettingsLabel",
+    "ServerSettings_UseSingleplayerSettingsTooltip"
+  ],
+  "OverrideOfficialDifficulty": [
+    "ServerSettings_OverrideOfficialDifficultyLabel",
+    "ServerSettings_OverrideOfficialDifficultyTooltip"
+  ],
+  "DifficultyOffset": [
+    "ServerSettings_DifficultyOffsetLabel",
+    "ServerSettings_DifficultyOffsetTooltip"
+  ],
+  "EnableTributeDownloads": [
+    "ServerSettings_EnableTributeLabel",
+    "ServerSettings_EnableTributeTooltip"
+  ],
+  "PreventDownloadSurvivors": [
+    "ServerSettings_NoSurvivorDownloadsLabel",
+    "ServerSettings_NoSurvivorDownloadsTooltip"
+  ],
+  "PreventDownloadItems": [
+    "ServerSettings_NoItemDownloadsLabel",
+    "ServerSettings_NoItemDownloadsTooltip"
+  ],
+  "PreventDownloadDinos": [
+    "ServerSettings_NoDinoDownloadsLabel",
+    "ServerSettings_NoDinoDownloadsTooltip"
+  ],
+  "PreventUploadSurvivors": [
+    "ServerSettings_NoSurvivorUploadsLabel",
+    "ServerSettings_NoSurvivorUploadsTooltip"
+  ],
+  "PreventUploadItems": [
+    "ServerSettings_NoItemUploadsLabel",
+    "ServerSettings_NoItemUploadsTooltip"
+  ],
+  "PreventUploadDinos": [
+    "ServerSettings_NoDinoUploadsLabel",
+    "ServerSettings_NoDinoUploadsTooltip"
+  ],
+  "TributeCharacterExpirationSeconds": [
+    "ServerSettings_OverrideTributeCharacterExpirationSecondsLabel",
+    "ServerSettings_OverrideTributeCharacterExpirationSecondsTooltip"
+  ],
+  "TributeItemExpirationSeconds": [
+    "ServerSettings_OverrideTributeItemExpirationSecondsLabel",
+    "ServerSettings_OverrideTributeItemExpirationSecondsTooltip"
+  ],
+  "TributeDinoExpirationSeconds": [
+    "ServerSettings_OverrideTributeDinoExpirationSecondsLabel",
+    "ServerSettings_OverrideTributeDinoExpirationSecondsTooltip"
+  ],
+  "MinimumDinoReuploadInterval": [
+    "ServerSettings_OverrideMinimumDinoReuploadIntervalLabel",
+    "ServerSettings_OverrideMinimumDinoReuploadIntervalTooltip"
+  ],
+  "CrossARKAllowForeignDinoDownloads": [
+    "ServerSettings_CrossARKAllowForeignDinoDownloadsLabel",
+    "ServerSettings_CrossARKAllowForeignDinoDownloadsTooltip"
+  ],
+  "IncreasePvPRespawnInterval": [
+    "ServerSettings_PvPRespawnLabel",
+    "ServerSettings_PvPRespawnTooltip"
+  ],
+  "IncreasePvPRespawnIntervalCheckPeriod": [
+    "ServerSettings_IntervalCheckPeriodLabel",
+    "ServerSettings_IntervalCheckPeriodTooltip"
+  ],
+  "IncreasePvPRespawnIntervalMultiplier": [
+    "ServerSettings_IntervalMultiplierLabel",
+    "ServerSettings_IntervalMultiplierTooltip"
+  ],
+  "IncreasePvPRespawnIntervalBaseAmount": [
+    "ServerSettings_IntervalBaseLabel",
+    "ServerSettings_IntervalBaseTooltip"
+  ],
+  "PreventOfflinePvP": [
+    "ServerSettings_PreventOfflinePvPLabel",
+    "ServerSettings_PreventOfflinePvPTooltip"
+  ],
+  "PreventOfflinePvPInterval": [
+    "ServerSettings_PreventOfflinePvPIntervalLabel",
+    "ServerSettings_PreventOfflinePvPIntervalTooltip"
+  ],
+  "PreventOfflinePvPConnectionInvincibleInterval": [
+    "ServerSettings_PreventOfflinePvPConnectionInvincibleIntervalLabel",
+    "ServerSettings_PreventOfflinePvPConnectionInvincibleIntervalTooltip"
+  ],
+  "AutoPvETimer": [
+    "ServerSettings_PvEScheduleLabel",
+    "ServerSettings_PvEScheduleTooltip"
+  ],
+  "AutoPvEUseSystemTime": [
+    "ServerSettings_UseServerTimeLabel",
+    "ServerSettings_UseServerTimeTooltip"
+  ],
+  "MaxNumberOfPlayersInTribe": [
+    "ServerSettings_MaxNumberOfPlayersInTribeLabel",
+    "ServerSettings_MaxNumberOfPlayersInTribeTooltip"
+  ],
+  "TribeNameChangeCooldown": [
+    "ServerSettings_TribeNameChangeCooldownLabel",
+    "ServerSettings_TribeNameChangeCooldownTooltip"
+  ],
+  "TribeSlotReuseCooldown": [
+    "ServerSettings_TribeSlotReuseCooldownLabel",
+    "ServerSettings_TribeSlotReuseCooldownTooltip"
+  ],
+  "AllowTribeAlliances": [
+    "ServerSettings_AllowTribeAlliancesLabel",
+    "ServerSettings_AllowTribeAlliancesTooltip"
+  ],
+  "MaxAlliancesPerTribe": [
+    "ServerSettings_MaxAlliancesPerTribeLabel",
+    "ServerSettings_MaxAlliancesPerTribeTooltip"
+  ],
+  "MaxTribesPerAlliance": [
+    "ServerSettings_MaxTribesPerAllianceLabel",
+    "ServerSettings_MaxTribesPerAllianceTooltip"
+  ],
+  "AllowTribeWarPvE": [
+    "ServerSettings_AllowTribeWarfareLabel",
+    "ServerSettings_AllowTribeWarfareTooltip"
+  ],
+  "AllowTribeWarCancelPvE": [
+    "ServerSettings_AllowCancelTribeWarfareLabel",
+    "ServerSettings_AllowCancelTribeWarfareTooltip"
+  ],
+  "AllowCustomRecipes": [
+    "ServerSettings_AllowCustomRecipesLabel",
+    "ServerSettings_AllowCustomRecipesTooltip"
+  ],
+  "CustomRecipeEffectivenessMultiplier": [
+    "ServerSettings_CustomRecipeEffectivenessMultiplierLabel",
+    "ServerSettings_CustomRecipeEffectivenessMultiplierTooltip"
+  ],
+  "CustomRecipeSkillMultiplier": [
+    "ServerSettings_CustomRecipeSkillMultiplierLabel",
+    "ServerSettings_CustomRecipeSkillMultiplierTooltip"
+  ],
+  "EnableDiseases": [
+    "ServerSettings_EnableDiseasesLabel",
+    "ServerSettings_EnableDiseasesTooltip"
+  ],
+  "NonPermanentDiseases": [
+    "ServerSettings_NonPermanentDiseasesLabel",
+    "ServerSettings_NonPermanentDiseasesTooltip"
+  ],
+  "NPCNetworkStasisRangeScalePlayerCountStart": [
+    "ServerSettings_NPCNetworkStasisRangeScalePlayerCountStartLabel",
+    "ServerSettings_NPCNetworkStasisRangeScalePlayerCountStartTooltip"
+  ],
+  "NPCNetworkStasisRangeScalePlayerCountEnd": [
+    "ServerSettings_NPCNetworkStasisRangeScalePlayerCountEndLabel",
+    "ServerSettings_NPCNetworkStasisRangeScalePlayerCountEndTooltip"
+  ],
+  "NPCNetworkStasisRangeScalePercentEnd": [
+    "ServerSettings_NPCNetworkStasisRangeScalePercentEndLabel",
+    "ServerSettings_NPCNetworkStasisRangeScalePercentEndTooltip"
+  ],
+  "UseCorpseLocator": [
+    "ServerSettings_UseCorpseLocatorLabel",
+    "ServerSettings_UseCorpseLocatorTooltip"
+  ],
+  "PreventSpawnAnimations": [
+    "ServerSettings_PreventSpawnAnimationsLabel",
+    "ServerSettings_PreventSpawnAnimationsTooltip"
+  ],
+  "AllowUnlimitedRespecs": [
+    "ServerSettings_AllowUnlimitedRespecsLabel",
+    "ServerSettings_AllowUnlimitedRespecsTooltip"
+  ],
+  "AllowPlatformSaddleMultiFloors": [
+    "ServerSettings_AllowPlatformSaddleMultiFloorsLabel",
+    "ServerSettings_AllowPlatformSaddleMultiFloorsTooltip"
+  ],
+  "PlatformSaddleBuildAreaBoundsMultiplier": [
+    "ServerSettings_PlatformSaddleBuildAreaBoundsMultiplierLabel",
+    "ServerSettings_PlatformSaddleBuildAreaBoundsMultiplierTooltip"
+  ],
+  "MaxGateFrameOnSaddles": [
+    "ServerSettings_MaxGateFrameOnSaddlesLabel",
+    "ServerSettings_MaxGateFrameOnSaddlesTooltip"
+  ],
+  "OxygenSwimSpeedStatMultiplier": [
+    "ServerSettings_OxygenSwimSpeedStatMultiplierLabel",
+    "ServerSettings_OxygenSwimSpeedStatMultiplierTooltip"
+  ],
+  "SupplyCrateLootQualityMultiplier": [
+    "ServerSettings_SupplyCrateLootQualityMultiplierLabel",
+    "ServerSettings_SupplyCrateLootQualityMultiplierTooltip"
+  ],
+  "FishingLootQualityMultiplier": [
+    "ServerSettings_FishingLootQualityMultiplierLabel",
+    "ServerSettings_FishingLootQualityMultiplierTooltip"
+  ],
+  "UseCorpseLifeSpanMultiplier": [
+    "ServerSettings_UseCorpseLifeSpanMultiplierLabel",
+    "ServerSettings_UseCorpseLifeSpanMultiplierTooltip"
+  ],
+  "GlobalPoweredBatteryDurabilityDecreasePerSecond": [
+    "ServerSettings_GlobalPoweredBatteryDurabilityDecreasePerSecondLabel",
+    "ServerSettings_GlobalPoweredBatteryDurabilityDecreasePerSecondTooltip"
+  ],
+  "RandomSupplyCratePoints": [
+    "ServerSettings_RandomSupplyCratePointsLabel",
+    "ServerSettings_RandomSupplyCratePointsTooltip"
+  ],
+  "FuelConsumptionIntervalMultiplier": [
+    "ServerSettings_FuelConsumptionIntervalMultiplierLabel",
+    "ServerSettings_FuelConsumptionIntervalMultiplierTooltip"
+  ],
+  "LimitNonPlayerDroppedItemsRange": [
+    "ServerSettings_LimitNonPlayerDroppedItemsRangeLabel",
+    "ServerSettings_LimitNonPlayerDroppedItemsRangeTooltip"
+  ],
+  "LimitNonPlayerDroppedItemsCount": [
+    "ServerSettings_LimitNonPlayerDroppedItemsCountLabel",
+    "ServerSettings_LimitNonPlayerDroppedItemsCountTooltip"
+  ],
+  "EnableCryopodNerf": [
+    "ServerSettings_EnableCryopodNerfLabel",
+    "ServerSettings_EnableCryopodNerfTooltip"
+  ],
+  "CryopodNerfDuration": [
+    "ServerSettings_CryopodNerfDurationLabel",
+    "ServerSettings_CryopodNerfDurationTooltip"
+  ],
+  "CryopodNerfDamageMultiplier": [
+    "ServerSettings_CryopodNerfDamageMultiplierLabel",
+    "ServerSettings_CryopodNerfDamageMultiplierTooltip"
+  ],
+  "CryopodNerfIncomingDamageMultiplierPercent": [
+    "ServerSettings_CryopodNerfIncomingDamageMultPercentLabel",
+    "ServerSettings_CryopodNerfIncomingDamageMultPercentTooltip"
+  ],
+  "DisableGenesisMissions": [
+    "ServerSettings_DisableGenesisMissionsLabel",
+    "ServerSettings_DisableGenesisMissionsTooltip"
+  ],
+  "AllowTekSuitPowersInGenesis": [
+    "ServerSettings_AllowTekSuitPowersInGenesisLabel",
+    "ServerSettings_AllowTekSuitPowersInGenesisTooltip"
+  ],
+  "DisableDefaultMapItemSets": [
+    "ServerSettings_DisableDefaultMapItemSetsLabel",
+    "ServerSettings_DisableDefaultMapItemSetsTooltip"
+  ],
+  "DisableWorldBuffs": [
+    "ServerSettings_DisableWorldBuffsLabel",
+    "ServerSettings_DisableWorldBuffsTooltip"
+  ],
+  "EnableWorldBuffScaling": [
+    "ServerSettings_EnableWorldBuffScalingLabel",
+    "ServerSettings_EnableWorldBuffScalingTooltip"
+  ],
+  "WorldBuffScalingEfficacy": [
+    "ServerSettings_WorldBuffScalingEfficacyLabel",
+    "ServerSettings_WorldBuffScalingEfficacyTooltip"
+  ],
+  "AdjustableMutagenSpawnDelayMultiplier": [
+    "ServerSettings_AdjustableMutagenSpawnDelayMultiplierLabel",
+    "ServerSettings_AdjustableMutagenSpawnDelayMultiplierTooltip"
+  ],
+  "EnableCryoSicknessPVE": [
+    "ServerSettings_EnableCryoSicknessPVELabel",
+    "ServerSettings_EnableCryoSicknessPVETooltip"
+  ],
+  "MaxHexagonsPerCharacter": [
+    "ServerSettings_MaxHexagonsPerCharacterLabel",
+    "ServerSettings_MaxHexagonsPerCharacterTooltip"
+  ],
+  "DisableHexagonStore": [
+    "ServerSettings_DisableHexagonStoreLabel",
+    "ServerSettings_DisableHexagonStoreTooltip"
+  ],
+  "HexStoreAllowOnlyEngramTradeOption": [
+    "ServerSettings_HexStoreAllowOnlyEngramTradeOptionLabel",
+    "ServerSettings_HexStoreAllowOnlyEngramTradeOptionTooltip"
+  ],
+  "HexagonRewardMultiplier": [
+    "ServerSettings_HexagonRewardMultiplierLabel",
+    "ServerSettings_HexagonRewardMultiplierTooltip"
+  ],
+  "HexagonCostMultiplier": [
+    "ServerSettings_HexagonCostMultiplierLabel",
+    "ServerSettings_HexagonCostMultiplierTooltip"
+  ],
+  "Ragnarok_AllowMultipleTamedUnicorns": [
+    "ServerSettings_Ragnarok_AllowMultipleTamedUnicornsLabel",
+    "ServerSettings_Ragnarok_AllowMultipleTamedUnicornsTooltip"
+  ],
+  "Ragnarok_UnicornSpawnInterval": [
+    "ServerSettings_Ragnarok_UnicornSpawnIntervalLabel",
+    "ServerSettings_Ragnarok_UnicornSpawnIntervalTooltip"
+  ],
+  "Ragnarok_EnableVolcano": [
+    "ServerSettings_Ragnarok_EnableVolcanoLabel",
+    "ServerSettings_Ragnarok_EnableVolcanoTooltip"
+  ],
+  "Ragnarok_VolcanoInterval": [
+    "ServerSettings_Ragnarok_VolcanoIntervalLabel",
+    "ServerSettings_Ragnarok_VolcanoIntervalTooltip"
+  ],
+  "Ragnarok_VolcanoIntensity": [
+    "ServerSettings_Ragnarok_VolcanoIntensityLabel",
+    "ServerSettings_Ragnarok_VolcanoIntensityTooltip"
+  ],
+  "UseFjordurTraversalBuff": [
+    "ServerSettings_UseFjordurTraversalBuffLabel",
+    "ServerSettings_UseFjordurTraversalBuffTooltip"
+  ],
+  "EnableGlobalVoiceChat": [
+    "ServerSettings_EnableGlobalVoiceChatLabel",
+    "ServerSettings_EnableGlobalVoiceChatTooltip"
+  ],
+  "EnableProximityChat": [
+    "ServerSettings_EnableProximityChatLabel",
+    "ServerSettings_EnableProximityChatTooltip"
+  ],
+  "EnablePlayerLeaveNotifications": [
+    "ServerSettings_EnablePlayerLeftLabel",
+    "ServerSettings_EnablePlayerLeftTooltip"
+  ],
+  "EnablePlayerJoinedNotifications": [
+    "ServerSettings_EnablePlayerJoinedLabel",
+    "ServerSettings_EnablePlayerJoinedTooltip"
+  ],
+  "AllowCrosshair": [
+    "ServerSettings_AllowCrosshairLabel",
+    "ServerSettings_AllowCrosshairTooltip"
+  ],
+  "AllowHUD": [
+    "ServerSettings_AllowHUDLabel",
+    "ServerSettings_AllowHUDTooltip"
+  ],
+  "AllowThirdPersonView": [
+    "ServerSettings_AllowThirdPersonViewLabel",
+    "ServerSettings_AllowThirdPersonViewTooltip"
+  ],
+  "AllowMapPlayerLocation": [
+    "ServerSettings_AllowMapPlayerLocationLabel",
+    "ServerSettings_AllowMapPlayerLocationTooltip"
+  ],
+  "AllowPVPGamma": [
+    "ServerSettings_AllowPlayerGammaInPvPLabel",
+    "ServerSettings_AllowPlayerGammaInPvPTooltip"
+  ],
+  "AllowPvEGamma": [
+    "ServerSettings_AllowPlayerGammaInPvELabel",
+    "ServerSettings_AllowPlayerGammaInPvETooltip"
+  ],
+  "ShowFloatingDamageText": [
+    "ServerSettings_ShowFloatingDamageTextLabel",
+    "ServerSettings_ShowFloatingDamageTextTooltip"
+  ],
+  "AllowHitMarkers": [
+    "ServerSettings_AllowHitMarkersLabel",
+    "ServerSettings_AllowHitMarkersTooltip"
+  ],
+  "EnableFlyerCarry": [
+    "ServerSettings_EnableFlyerCarryLabel",
+    "ServerSettings_EnableFlyerCarryTooltip"
+  ],
+  "XPMultiplier": [
+    "ServerSettings_XPMultiplierLabel",
+    "ServerSettings_XPMultiplierTooltip"
+  ],
+  "PlayerDamageMultiplier": [
+    "ServerSettings_DamageLabel",
+    "ServerSettings_DamageTooltip"
+  ],
+  "PlayerResistanceMultiplier": [
+    "ServerSettings_ResistanceLabel",
+    "ServerSettings_ResistanceTooltip"
+  ],
+  "PlayerCharacterWaterDrainMultiplier": [
+    "ServerSettings_WaterDrainLabel",
+    "ServerSettings_WaterDrainTooltip"
+  ],
+  "PlayerCharacterFoodDrainMultiplier": [
+    "ServerSettings_FoodDrainLabel",
+    "ServerSettings_FoodDrainTooltip"
+  ],
+  "PlayerCharacterStaminaDrainMultiplier": [
+    "ServerSettings_StaminaDrainLabel",
+    "ServerSettings_StaminaDrainTooltip"
+  ],
+  "PlayerCharacterHealthRecoveryMultiplier": [
+    "ServerSettings_HealthRecoveryLabel",
+    "ServerSettings_HealthRecoveryTooltip"
+  ],
+  "PlayerHarvestingDamageMultiplier": [
+    "ServerSettings_HarvestingDamageLabel",
+    "ServerSettings_HarvestingDamageTooltip"
+  ],
+  "CraftingSkillBonusMultiplier": [
+    "ServerSettings_CraftingSkillBonusMultiplierLabel",
+    "ServerSettings_CraftingSkillBonusMultiplierTooltip"
+  ],
+  "MaxFallSpeedMultiplier": [
+    "ServerSettings_MaxFallSpeedMultiplierLabel",
+    "ServerSettings_MaxFallSpeedMultiplierTooltip"
+  ],
+  "DinoDamageMultiplier": [
+    "ServerSettings_DamageLabel",
+    "ServerSettings_DamageTooltip"
+  ],
+  "TamedDinoDamageMultiplier": [
+    "ServerSettings_TamedDamageLabel",
+    "ServerSettings_DamageTooltip"
+  ],
+  "DinoResistanceMultiplier": [
+    "ServerSettings_ResistanceLabel",
+    "ServerSettings_ResistanceTooltip"
+  ],
+  "TamedDinoResistanceMultiplier": [
+    "ServerSettings_TamedResistanceLabel",
+    "ServerSettings_ResistanceTooltip"
+  ],
+  "DinoCharacterFoodDrainMultiplier": [
+    "ServerSettings_FoodDrainLabel",
+    "ServerSettings_FoodDrainTooltip"
+  ],
+  "DinoCharacterStaminaDrainMultiplier": [
+    "ServerSettings_StaminaDrainLabel",
+    "ServerSettings_StaminaDrainTooltip"
+  ],
+  "DinoCharacterHealthRecoveryMultiplier": [
+    "ServerSettings_HealthRecoveryLabel",
+    "ServerSettings_HealthRecoveryTooltip"
+  ],
+  "DinoHarvestingDamageMultiplier": [
+    "ServerSettings_HarvestingDamageLabel",
+    "ServerSettings_HarvestingDamageTooltip"
+  ],
+  "DinoTurretDamageMultiplier": [
+    "ServerSettings_TurretDamageLabel",
+    "ServerSettings_TurretDamageTooltip"
+  ],
+  "AllowRaidDinoFeeding": [
+    "ServerSettings_AllowRaidDinoFeedingLabel",
+    "ServerSettings_AllowRaidDinoFeedingTooltip"
+  ],
+  "RaidDinoCharacterFoodDrainMultiplier": [
+    "ServerSettings_RaidDinoCharacterFoodDrainMultiplierLabel",
+    "ServerSettings_RaidDinoCharacterFoodDrainMultiplierTooltip"
+  ],
+  "AllowFlyingStaminaRecovery": [
+    "ServerSettings_AllowFlyingStaminaRecoveryLabel",
+    "ServerSettings_AllowFlyingStaminaRecoveryTooltip"
+  ],
+  "AllowFlyerSpeedLeveling": [
+    "ServerSettings_AllowFlyerSpeedLevelingLabel",
+    "ServerSettings_AllowFlyerSpeedLevelingTooltip"
+  ],
+  "PreventMateBoost": [
+    "ServerSettings_PreventMateBoostLabel",
+    "ServerSettings_PreventMateBoostTooltip"
+  ],
+  "DisableDinoDecayPvE": [
+    "ServerSettings_DisableDinoDecayLabel",
+    "ServerSettings_DisableDinoDecayTooltip"
+  ],
+  "DisableDinoDecayPvP": [
+    "ServerSettings_DisableDinoDecayPvPLabel",
+    "ServerSettings_DisableDinoDecayPvPTooltip"
+  ],
+  "AutoDestroyDecayedDinos": [
+    "ServerSettings_AutoDestroyDecayedDinosLabel",
+    "ServerSettings_AutoDestroyDecayedDinosTooltip"
+  ],
+  "UseDinoLevelUpAnimations": [
+    "ServerSettings_UseDinoLevelUpAnimationsLabel",
+    "ServerSettings_UseDinoLevelUpAnimationsTooltip"
+  ],
+  "PvEDinoDecayPeriodMultiplier": [
+    "ServerSettings_DinoDecayPeriodLabel",
+    "ServerSettings_DinoDecayPeriodTooltip"
+  ],
+  "AllowMultipleAttachedC4": [
+    "ServerSettings_AllowMultipleAttachedC4Label",
+    "ServerSettings_AllowMultipleAttachedC4Tooltip"
+  ],
+  "AllowUnclaimDinos": [
+    "ServerSettings_AllowUnclaimDinosLabel",
+    "ServerSettings_AllowUnclaimDinosTooltip"
+  ],
+  "DisableDinoRiding": [
+    "ServerSettings_DisableDinoRidingLabel",
+    "ServerSettings_DisableDinoRidingTooltip"
+  ],
+  "DisableDinoTaming": [
+    "ServerSettings_DisableDinoTamingLabel",
+    "ServerSettings_DisableDinoTamingTooltip"
+  ],
+  "DisableDinoBreeding": [
+    "ServerSettings_DisableDinoBreedingLabel",
+    "ServerSettings_DisableDinoBreedingTooltip"
+  ],
+  "MaxTamedDinos": [
+    "ServerSettings_MaxTamedDinosLabel",
+    "ServerSettings_MaxTamedDinosTooltip"
+  ],
+  "MaxPersonalTamedDinos": [
+    "ServerSettings_MaxPersonalTamedDinosLabel",
+    "ServerSettings_MaxPersonalTamedDinosTooltip"
+  ],
+  "PersonalTamedDinosSaddleStructureCost": [
+    "ServerSettings_PersonalTamedDinosSaddleStructureCostLabel",
+    "ServerSettings_PersonalTamedDinosSaddleStructureCostTooltip"
+  ],
+  "UseTameLimitForStructuresOnly": [
+    "ServerSettings_UseTameLimitForStructuresOnlyLabel",
+    "ServerSettings_UseTameLimitForStructuresOnlyTooltip"
+  ],
+  "ForceCanRideFliers": [
+    "ServerSettings_ForceCanRideFliersLabel",
+    "ServerSettings_ForceCanRideFliersTooltip"
+  ],
+  "MatingIntervalMultiplier": [
+    "ServerSettings_MatingIntervalLabel",
+    "ServerSettings_MatingIntervalTooltip"
+  ],
+  "MatingSpeedMultiplier": [
+    "ServerSettings_MatingSpeedLabel",
+    "ServerSettings_MatingSpeedTooltip"
+  ],
+  "EggHatchSpeedMultiplier": [
+    "ServerSettings_EggHatchSpeedLabel",
+    "ServerSettings_EggHatchSpeedTooltip"
+  ],
+  "BabyMatureSpeedMultiplier": [
+    "ServerSettings_BabyMatureSpeedLabel",
+    "ServerSettings_BabyMatureSpeedTooltip"
+  ],
+  "BabyFoodConsumptionSpeedMultiplier": [
+    "ServerSettings_BabyFoodConsumptionSpeedLabel",
+    "ServerSettings_BabyFoodConsumptionSpeedTooltip"
+  ],
+  "DisableImprintDinoBuff": [
+    "ServerSettings_DisableImprintDinoBuffLabel",
+    "ServerSettings_DisableImprintDinoBuffTooltip"
+  ],
+  "AllowAnyoneBabyImprintCuddle": [
+    "ServerSettings_AllowAnyoneBabyImprintCuddleLabel",
+    "ServerSettings_AllowAnyoneBabyImprintCuddleTooltip"
+  ],
+  "BabyImprintingStatScaleMultiplier": [
+    "ServerSettings_BabyImprintingStatScaleMultiplierLabel",
+    "ServerSettings_BabyImprintingStatScaleMultiplierTooltip"
+  ],
+  "BabyImprintAmountMultiplier": [
+    "ServerSettings_BabyImprintAmountMultiplierLabel",
+    "ServerSettings_BabyImprintAmountMultiplierTooltip"
+  ],
+  "BabyCuddleIntervalMultiplier": [
+    "ServerSettings_BabyCuddleIntervalMultiplierLabel",
+    "ServerSettings_BabyCuddleIntervalMultiplierTooltip"
+  ],
+  "BabyCuddleGracePeriodMultiplier": [
+    "ServerSettings_BabyCuddleGracePeriodMultiplierLabel",
+    "ServerSettings_BabyCuddleGracePeriodMultiplierTooltip"
+  ],
+  "BabyCuddleLoseImprintQualitySpeedMultiplier": [
+    "ServerSettings_BabyCuddleLoseImprintQualitySpeedMultiplierLabel",
+    "ServerSettings_BabyCuddleLoseImprintQualitySpeedMultiplierTooltip"
+  ],
+  "WildDinoCharacterFoodDrainMultiplier": [
+    "ServerSettings_FoodDrainMultiplierLabel",
+    "ServerSettings_FoodDrainMultiplierTooltip"
+  ],
+  "TamedDinoCharacterFoodDrainMultiplier": [
+    "ServerSettings_TamedFoodDrainMultiplierLabel",
+    "ServerSettings_TamedFoodDrainMultiplierTooltip"
+  ],
+  "WildDinoTorporDrainMultiplier": [
+    "ServerSettings_TorporDrainMultiplierLabel",
+    "ServerSettings_TorporDrainMultiplierTooltip"
+  ],
+  "TamedDinoTorporDrainMultiplier": [
+    "ServerSettings_TamedTorporDrainMultiplierLabel",
+    "ServerSettings_TamedTorporDrainMultiplierTooltip"
+  ],
+  "PassiveTameIntervalMultiplier": [
+    "ServerSettings_PassiveTameIntervalMultiplierLabel",
+    "ServerSettings_PassiveTameIntervalMultiplierTooltip"
+  ],
+  "DinoCountMultiplier": [
+    "ServerSettings_DinoSpawnsLabel",
+    "ServerSettings_DinoSpawnsTooltip"
+  ],
+  "TamingSpeedMultiplier": [
+    "ServerSettings_TamingSpeedLabel",
+    "ServerSettings_TamingSpeedTooltip"
+  ],
+  "HarvestAmountMultiplier": [
+    "ServerSettings_HarvestAmountLabel",
+    "ServerSettings_HarvestAmountTooltip"
+  ],
+  "ResourcesRespawnPeriodMultiplier": [
+    "ServerSettings_ResourceRespawnLabel",
+    "ServerSettings_ResourceRespawnTooltip"
+  ],
+  "ResourceNoReplenishRadiusPlayers": [
+    "ServerSettings_SuppressReplenishPlayerLabel",
+    "ServerSettings_SuppressReplenishPlayerTooltip"
+  ],
+  "ResourceNoReplenishRadiusStructures": [
+    "ServerSettings_SuppressReplenishStructureLabel",
+    "ServerSettings_SuppressReplenishStructureTooltip"
+  ],
+  "HarvestHealthMultiplier": [
+    "ServerSettings_HarvestHealthLabel",
+    "ServerSettings_HarvestHealthTooltip"
+  ],
+  "UseOptimizedHarvestingHealth": [
+    "ServerSettings_UseOptimizedHarvestingHealthLabel",
+    "ServerSettings_UseOptimizedHarvestingHealthTooltip"
+  ],
+  "ClampResourceHarvestDamage": [
+    "ServerSettings_ClampResourceHarvestDamageLabel",
+    "ServerSettings_ClampResourceHarvestDamageTooltip"
+  ],
+  "ClampItemSpoilingTimes": [
+    "ServerSettings_ClampItemSpoilingTimesLabel",
+    "ServerSettings_ClampItemSpoilingTimesTooltip"
+  ],
+  "BaseTemperatureMultiplier": [
+    "ServerSettings_BaseTemperatureMultiplierLabel",
+    "ServerSettings_BaseTemperatureMultiplierTooltip"
+  ],
+  "DayCycleSpeedScale": [
+    "ServerSettings_DayCycleSpeedLabel",
+    "ServerSettings_DayCycleSpeedTooltip"
+  ],
+  "DayTimeSpeedScale": [
+    "ServerSettings_DayTimeSpeedLabel",
+    "ServerSettings_DayTimeSpeedTooltip"
+  ],
+  "NightTimeSpeedScale": [
+    "ServerSettings_NightTimeSpeedLabel",
+    "ServerSettings_NightTimeSpeedTooltip"
+  ],
+  "DisableWeatherFog": [
+    "ServerSettings_DisableWeatherFogLabel",
+    "ServerSettings_DisableWeatherFogTooltip"
+  ],
+  "GlobalSpoilingTimeMultiplier": [
+    "ServerSettings_GlobalSpoilingTimeLabel",
+    "ServerSettings_GlobalSpoilingTimeTooltip"
+  ],
+  "GlobalItemDecompositionTimeMultiplier": [
+    "ServerSettings_GlobalItemDecompTimeLabel",
+    "ServerSettings_GlobalItemDecompTimeTooltip"
+  ],
+  "GlobalCorpseDecompositionTimeMultiplier": [
+    "ServerSettings_GlobalCorpseDecompTimeLabel",
+    "ServerSettings_GlobalCorpseDecompTimeTooltip"
+  ],
+  "CropDecaySpeedMultiplier": [
+    "ServerSettings_CropDecaySpeedLabel",
+    "ServerSettings_CropDecaySpeedTooltip"
+  ],
+  "CropGrowthSpeedMultiplier": [
+    "ServerSettings_CropGrowthSpeedLabel",
+    "ServerSettings_CropGrowthSpeedTooltip"
+  ],
+  "LayEggIntervalMultiplier": [
+    "ServerSettings_EggLayingIntervalLabel",
+    "ServerSettings_EggLayingIntervalTooltip"
+  ],
+  "PoopIntervalMultiplier": [
+    "ServerSettings_PoopIntervalLabel",
+    "ServerSettings_PoopIntervalTooltip"
+  ],
+  "HairGrowthSpeedMultiplier": [
+    "ServerSettings_HairGrowthSpeedMultiplierLabel",
+    "ServerSettings_HairGrowthSpeedMultiplierTooltip"
+  ],
+  "CraftXPMultiplier": [
+    "ServerSettings_EarnedXPMultipliers_CraftingLabel",
+    "ServerSettings_EarnedXPMultipliers_CraftingTooltip"
+  ],
+  "GenericXPMultiplier": [
+    "ServerSettings_EarnedXPMultipliers_GenericLabel",
+    "ServerSettings_EarnedXPMultipliers_GenericTooltip"
+  ],
+  "HarvestXPMultiplier": [
+    "ServerSettings_EarnedXPMultipliers_HarvestingLabel",
+    "ServerSettings_EarnedXPMultipliers_HarvestingTooltip"
+  ],
+  "KillXPMultiplier": [
+    "ServerSettings_EarnedXPMultipliers_KillingLabel",
+    "ServerSettings_EarnedXPMultipliers_KillingTooltip"
+  ],
+  "SpecialXPMultiplier": [
+    "ServerSettings_EarnedXPMultipliers_SpecialLabel",
+    "ServerSettings_EarnedXPMultipliers_SpecialTooltip"
+  ],
+  "StructureResistanceMultiplier": [
+    "ServerSettings_StructureResistanceLabel",
+    "ServerSettings_StructureResistanceTooltip"
+  ],
+  "StructureDamageMultiplier": [
+    "ServerSettings_StructureDamageLabel",
+    "ServerSettings_StructureDamageTooltip"
+  ],
+  "StructureDamageRepairCooldown": [
+    "ServerSettings_StructureDamageRepairCooldownLabel",
+    "ServerSettings_StructureDamageRepairCooldownTooltip"
+  ],
+  "PvPStructureDecay": [
+    "ServerSettings_EnablePvPStructureDecayLabel",
+    "ServerSettings_EnablePvPStructureDecayTooltip"
+  ],
+  "PvPZoneStructureDamageMultiplier": [
+    "ServerSettings_PvPZoneStructureDamageLabel",
+    "ServerSettings_PvPZoneStructureDamageTooltip"
+  ],
+  "MaxStructuresInRange": [
+    "ServerSettings_MaxStructuresVisibleLabel",
+    "ServerSettings_MaxStructuresVisibleTooltip"
+  ],
+  "PerPlatformMaxStructuresMultiplier": [
+    "ServerSettings_PerPlatformStructuresMultiplierLabel",
+    "ServerSettings_PerPlatformStructuresMultiplierTooltip"
+  ],
+  "MaxPlatformSaddleStructureLimit": [
+    "ServerSettings_MaxPlatformSaddleStructuresLabel",
+    "ServerSettings_MaxPlatformSaddleStructuresTooltip"
+  ],
+  "OverrideStructurePlatformPrevention": [
+    "ServerSettings_OverrideStructurePlatformPreventionLabel",
+    "ServerSettings_OverrideStructurePlatformPreventionTooltip"
+  ],
+  "FlyerPlatformAllowUnalignedDinoBasing": [
+    "ServerSettings_AllowUnalignedDinosOnFlyerPlatformLabel",
+    "ServerSettings_AllowUnalignedDinosOnFlyerPlatformTooltip"
+  ],
+  "PvEAllowStructuresAtSupplyDrops": [
+    "ServerSettings_PvEAllowStructuresAtSupplyDropsLabel",
+    "ServerSettings_PvEAllowStructuresAtSupplyDropsTooltip"
+  ],
+  "EnableStructureDecayPvE": [
+    "ServerSettings_EnableStructureDecayPvELabel",
+    "ServerSettings_EnableStructureDecayPvETooltip"
+  ],
+  "PvEStructureDecayPeriodMultiplier": [
+    "ServerSettings_StructureDecayMultiplierLabel",
+    "ServerSettings_StructureDecayMultiplierTooltip"
+  ],
+  "AutoDestroyOldStructuresMultiplier": [
+    "ServerSettings_AutoDestroyOldStructuresLabel",
+    "ServerSettings_AutoDestroyOldStructuresTooltip"
+  ],
+  "ForceAllStructureLocking": [
+    "ServerSettings_ForceAllStructureLockingLabel",
+    "ServerSettings_ForceAllStructureLockingTooltip"
+  ],
+  "PassiveDefensesDamageRiderlessDinos": [
+    "ServerSettings_PassiveDefensesDamageDinosLabel",
+    "ServerSettings_PassiveDefensesDamageDinosTooltip"
+  ],
+  "OnlyAutoDestroyCoreStructures": [
+    "ServerSettings_OnlyAutoDestroyCoreStructuresLabel",
+    "ServerSettings_OnlyAutoDestroyCoreStructuresTooltip"
+  ],
+  "OnlyDecayUnsnappedCoreStructures": [
+    "ServerSettings_OnlyDecayUnsnappedCoreStructuresLabel",
+    "ServerSettings_OnlyDecayUnsnappedCoreStructuresTooltip"
+  ],
+  "FastDecayUnsnappedCoreStructures": [
+    "ServerSettings_FastDecayUnsnappedCoreStructuresLabel",
+    "ServerSettings_FastDecayUnsnappedCoreStructuresTooltip"
+  ],
+  "DestroyUnconnectedWaterPipes": [
+    "ServerSettings_DestroyUnconnectedWaterPipesLabel",
+    "ServerSettings_DestroyUnconnectedWaterPipesTooltip"
+  ],
+  "DisableStructurePlacementCollision": [
+    "ServerSettings_DisableStructurePlacementCollisionLabel",
+    "ServerSettings_DisableStructurePlacementCollisionTooltip"
+  ],
+  "IgnoreLimitMaxStructuresInRangeTypeFlag": [
+    "ServerSettings_IgnoreLimitMaxStructuresInRangeTypeFlagLabel",
+    "ServerSettings_IgnoreLimitMaxStructuresInRangeTypeFlagTooltip"
+  ],
+  "FastDecayInterval": [
+    "ServerSettings_FastDecayIntervalLabel",
+    "ServerSettings_FastDecayIntervalTooltip"
+  ],
+  "LimitTurretsInRange": [
+    "ServerSettings_LimitTurretsInRangeLabel",
+    "ServerSettings_LimitTurretsInRangeTooltip"
+  ],
+  "LimitTurretsRange": [
+    "ServerSettings_LimitTurretsRangeLabel",
+    "ServerSettings_LimitTurretsRangeTooltip"
+  ],
+  "LimitTurretsNum": [
+    "ServerSettings_LimitTurretsNumLabel",
+    "ServerSettings_LimitTurretsNumTooltip"
+  ],
+  "HardLimitTurretsInRange": [
+    "ServerSettings_HardLimitTurretsInRangeLabel",
+    "ServerSettings_HardLimitTurretsInRangeTooltip"
+  ],
+  "AlwaysAllowStructurePickup": [
+    "ServerSettings_AlwaysAllowStructurePickupLabel",
+    "ServerSettings_AlwaysAllowStructurePickupTooltip"
+  ],
+  "StructurePickupTimeAfterPlacement": [
+    "ServerSettings_StructurePickupTimeAfterPlacementLabel",
+    "ServerSettings_StructurePickupTimeAfterPlacementTooltip"
+  ],
+  "StructurePickupHoldDuration": [
+    "ServerSettings_StructurePickupHoldDurationLabel",
+    "ServerSettings_StructurePickupHoldDurationTooltip"
+  ],
+  "AllowIntegratedSPlusStructures": [
+    "ServerSettings_AllowIntegratedSPlusStructuresLabel",
+    "ServerSettings_AllowIntegratedSPlusStructuresTooltip"
+  ],
+  "IgnoreStructuresPreventionVolumes": [
+    "ServerSettings_IgnoreStructuresPreventionVolumesLabel",
+    "ServerSettings_IgnoreStructuresPreventionVolumesTooltip"
+  ],
+  "GenesisUseStructuresPreventionVolumes": [
+    "ServerSettings_GenesisUseStructuresPreventionVolumesLabel",
+    "ServerSettings_GenesisUseStructuresPreventionVolumesTooltip"
+  ],
+  "AutoUnlockAllEngrams": [
+    "ServerSettings_AutoUnlockAllEngramsLabel",
+    "ServerSettings_AutoUnlockAllEngramsTooltip"
+  ],
+  "OnlyAllowSpecifiedEngrams": [
+    "ServerSettings_OnlyAllowSpecifiedEngramsLabel",
+    "ServerSettings_OnlyAllowSpecifiedEngramsTooltip"
+  ],
+  "PGM_Name": [
+    "ServerSettings_PGM_NameLabel",
+    "ServerSettings_PGM_NameTooltip"
+  ],
+  "ItemStackSizeMultiplier": [
+    "ServerSettings_ItemStackSizeMultiplierLabel",
+    "ServerSettings_ItemStackSizeMultiplierTooltip"
+  ],
+  "SOTF_MaxNumberOfPlayersInTribe": [
+    "ServerSettings_MaxNumberOfPlayersInTribeLabel",
+    "ServerSettings_MaxNumberOfPlayersInTribeTooltip"
+  ],
+  "SOTF_BattleNumOfTribesToStartGame": [
+    "ServerSettings_TribesRequiredForGameLabel",
+    "ServerSettings_TribesRequiredForGameTooltip"
+  ],
+  "SOTF_TimeToCollapseROD": [
+    "ServerSettings_RingOfDeathCollapseTimeLabel",
+    "ServerSettings_RingOfDeathCollapseTimeTooltip"
+  ],
+  "SOTF_BattleAutoStartGameInterval": [
+    "ServerSettings_AutoStartDelayTimeLabel",
+    "ServerSettings_AutoStartDelayTimeTooltip"
+  ],
+  "SOTF_BattleAutoRestartGameInterval": [
+    "ServerSettings_AutoRestartDelayTimeLabel",
+    "ServerSettings_AutoRestartDelayTimeTooltip"
+  ],
+  "SOTF_BattleSuddenDeathInterval": [
+    "ServerSettings_SuddenDeathTimeLabel",
+    "ServerSettings_SuddenDeathTimeTooltip"
+  ],
+  "KickIdlePlayersPeriod": [
+    "ServerSettings_EnableIdleTimeoutLabel",
+    "ServerSettings_IdleTimeoutTooltip"
+  ],
+  "MaxTributeDinos": [
+    "ServerSettings_MaxTributeDinosLabel",
+    "ServerSettings_MaxTributeDinosTooltip"
+  ],
+  "MaxTributeItems": [
+    "ServerSettings_MaxTributeItemsLabel",
+    "ServerSettings_MaxTributeItemsTooltip"
+  ],
+  "ItemStatClamps_GenericQuality": [
+    "ServerSettings_ItemStatClamps_GenericQualityLabel",
+    null
+  ],
+  "ItemStatClamps_Armor": [
+    "ServerSettings_ItemStatClamps_ArmorLabel",
+    null
+  ],
+  "ItemStatClamps_MaxDurability": [
+    "ServerSettings_ItemStatClamps_MaxDurabilityLabel",
+    null
+  ],
+  "ItemStatClamps_WeaponDamagePercent": [
+    "ServerSettings_ItemStatClamps_WeaponDamagePercentLabel",
+    null
+  ],
+  "ItemStatClamps_WeaponClipAmmo": [
+    "ServerSettings_ItemStatClamps_WeaponClipAmmoLabel",
+    null
+  ],
+  "ItemStatClamps_HypothermalInsulation": [
+    "ServerSettings_ItemStatClamps_HypothermalInsulationLabel",
+    null
+  ],
+  "ItemStatClamps_Weight": [
+    "ServerSettings_ItemStatClamps_WeightLabel",
+    null
+  ],
+  "ItemStatClamps_HyperthermalInsulation": [
+    "ServerSettings_ItemStatClamps_HyperthermalInsulationLabel",
+    null
+  ]
+}

@@ -2,6 +2,13 @@
 
 A C# and ASP.NET Core 10 manager for ARK: Survival Evolved dedicated servers. The Blazor interface groups work by server profile and retains the original manager’s Administration and configuration workflows.
 
+## Native installation
+
+For an authenticated install, use the one-command instructions for Windows PowerShell or Linux with systemd. This project’s GitHub repository is private. Both installers use self-contained packages and run the panel as a native service. [Installation commands](docs/INSTALLATION.md)
+
+The supervised service enables **Manager updates** in the panel, including version verification, restart and rollback. Stable packages and checksums are published by the release workflow. [GitHub Releases](https://github.com/PoligamerYT/Ark-Server-Manager/releases) · [Update documentation](docs/UPDATES.md)
+
+
 ## Run locally
 
 Install the .NET 10 SDK. Set `ARK_MANAGER_ADMIN_PASSWORD` in your environment to a private password of at least 12 characters before the first launch. The application stores a password hash in its data directory.
@@ -27,6 +34,8 @@ The manager serves loopback HTTP by default. The game’s ports and the manager�
 
 ## Integrations
 
+**TEK Server Information** provides a per-profile visual and JSON editor, cluster sharing, export and optional public hosting. [TEKWrapper integration](docs/TEKWRAPPER_INTEGRATION.md)
+
 Set `Manager__GameDataPath` to an existing ASM `GameData` folder to enable the game data browser. Set `Manager__DiscordWebhookUrl` on the host to enable Discord operation notifications. The webhook URL contains a secret and belongs in private host configuration. [Discord webhook documentation](https://docs.discord.com/developers/resources/webhook#execute-webhook)
 
 For email notices, set the host, port, sender and recipients under the Manager:Smtp section. SMTP uses STARTTLS by default. For implicit TLS, set ImplicitTls to true and configure the relay port, commonly 465. Set Username and Password together when the relay requires authentication. The To field accepts a comma-separated list of mailboxes.
@@ -47,28 +56,14 @@ npm ci --prefix tests/ArkManager.WebTests
 npm test --prefix tests/ArkManager.WebTests
 ```
 
-The application still has parity gaps, particularly in specialized editors and desktop integrations. Check the feature matrix before migrating a production server.
+The original ASM audit covers the available web workflows and recovered INI bindings. [Original ASM audit](docs/PARITY_AUDIT.md) · [Configuration comparison](docs/CONFIGURATION_PARITY.md)
 
 
-## Manager releases
-
-Set Manager__ReleaseManifestUrl to an HTTPS URL controlled by the release operator. The **Manager updates** panel compares that manifest’s version to the running build and displays the platform download and SHA-256. The manifest uses this structure.
-
-~~~json
-{
-  "version": "1.2.0",
-  "assets": {
-    "win-x64": { "url": "ark-manager-web-win-x64.zip", "sha256": "<64 hex digits>" },
-    "linux-x64": { "url": "ark-manager-web-linux-x64.tar.gz", "sha256": "<64 hex digits>" }
-  }
-}
-~~~
-
-Host the downloads on the same HTTPS origin as the manifest. Apply upgrades through the Windows or Linux deployment procedure.
+## Panel preferences and directory lookup
 
 Set Manager__PublicGameAddress to the external IPv4 address used by Steam. The read-only check in a profile’s **Administration** tab queries the Steam directory for that address and profile query port. [Steamworks server directory](https://partner.steamgames.com/doc/webapi/isteamapps#GetServersAtAddress)
 
-Choose English, Spanish, or Brazilian Portuguese from sign-in or **Manager settings**. The language is saved in the browser.
+Choose a language from sign-in or **Manager settings**. The panel includes English, Australian English, German, Spanish, French, Brazilian Portuguese, Russian, Turkish, and Simplified Chinese. The preference is saved in the browser. If the configured desktop `GameData` directory has a sibling `Globalization` directory, the manager uses those language files for configuration labels and help. Set `Manager:LegacyLocalizationPath` to select a different directory.
 
 ## Host-managed extensions and updates
 
@@ -78,6 +73,20 @@ Use **Game data → Manage catalog files** to import or remove .gamedata files, 
 
 To send events to a plug-in, configure a Manager:Plugins entry with a unique Code and an HTTPS Endpoint. Name, Token and an Events allowlist are optional. The endpoint receives JSON POSTs with schema, plugin, type, at, profile ID, profile name and optional operation, result or value fields. The manager sends initialize and shutdown lifecycle events and supports startup, shutdown, restart, backup, updateResults, announcement, error, operation, serverStatusChange and onlinePlayerCountChanged. The initialization event carries profile IDs and names. View delivery status in **Manager settings**.
 
-On Windows, configure LegacyAlertSpool: true for an alert plug-in code in place of Endpoint. Run deploy/Legacy-AlertAdapter.ps1 in Windows PowerShell 5.1 with -STA. Supply -LegacyDirectory, -PluginDll, -DataDirectory and -Code. Use -Configure to open the plug-in’s original configuration window. Only run plug-in binaries that you trust to execute on the host.
+On Windows, run `deploy/Legacy-AlertAdapter.ps1` in Windows PowerShell 5.1 with `-STA` to host trusted desktop ASM plug-ins that implement `IPlugin`. Supply `-LegacyDirectory`, `-PluginDll`, `-DataDirectory`, and `-Code`. Set `LegacyAlertSpool` to `true` for an `IAlertPlugin` code to receive web manager alerts. Use `-Configure` to open the plug-in’s configuration window and `-Language` or `-Beta` to pass through the corresponding desktop settings.
+
+### Maintenance and diagnostics
+
+The Scheduler can import backup, update, and weekly shutdown jobs from a desktop ASM `.profile`. A live backup sends `SaveWorld` over RCON, waits for `Manager:LiveBackupSaveDelaySeconds`, and archives the `Saved` directory while the server runs. Stop the game before restoring. Optional host settings `Manager:ShutdownNoticeSeconds`, `Manager:ShutdownSaveDelaySeconds`, and `Manager:ScheduledRestartGraceMinutes` control the RCON countdown, wait after `SaveWorld`, and how long after startup a scheduled restart is skipped.
+
+In **Administration**, **Download support ZIP** exports installation status, Workshop installation status, backup and schedule metadata, and the catalog's numeric and Boolean INI settings. The archive omits raw logs, paths, commands, custom INI settings, and passwords.
+
+In **Mods**, **Browse Workshop** searches the public Steam Community Workshop without a Steam Web API key. Import `workshopcache_346110.json` from desktop ASM to search offline. Add results to the load-order draft, then use **Edit load order** to move or remove entries before saving.
+
+Use **Run now** to queue one scheduled operation without changing a future run. **Pause** suspends recurring runs and **Resume** continues on the original schedule. In **Backups**, archives and stopped-server snapshots can be deleted after confirmation.
+
+Open **Server monitor** to see status, player counts, and resource use across profiles. Select profiles to start, stop, update, or back them up in sequence.
+
+For the standalone **Survival of the Fittest** edition, enable it in the profile or import a desktop ASM profile with that edition enabled. The manager uses the edition's separate dedicated-server app and Workshop catalog.
 
 To automate manager upgrades, schedule deploy/Update-Manager.ps1 in PowerShell 7 on Windows or Linux under an account that can restart the manager service. Supply -Installation, -DataDirectory and -Manifest. Keep persistent data and scheduled launcher configuration outside the replaceable release directory. The updater requires an operator-controlled HTTPS manifest and a matching package checksum. It stages the package, verifies the version reported by the new service, and restores the previous release if activation fails.

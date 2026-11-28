@@ -3,7 +3,7 @@ using ArkManager.Infrastructure;
 
 namespace ArkManager.Web;
 
-public sealed class ManagerWorker(ServerManager manager, ScheduleStore schedules, MetricsHistory metrics, ILogger<ManagerWorker> logger) : BackgroundService
+public sealed class ManagerWorker(ServerManager manager, ScheduleStore schedules, MetricsHistory metrics, ManagerOptions options, ILogger<ManagerWorker> logger) : BackgroundService
 {
     private readonly Dictionary<Guid, DateTimeOffset> recoveryAttempts = new();
     private DateTimeOffset lastMetrics;
@@ -12,8 +12,9 @@ public sealed class ManagerWorker(ServerManager manager, ScheduleStore schedules
     {
         var profiles = manager.Profiles();
         schedules.Recover(profiles.Select(profile => profile.Id).ToHashSet());
-        foreach (var profile in profiles.Where(profile => profile.AutoStart))
-            await ConsiderRecovery(profile, startup: true, stoppingToken);
+        if (Environment.GetEnvironmentVariable("ARK_MANAGER_SKIP_AUTOSTART") != "1")
+            foreach (var profile in profiles.Where(profile => profile.AutoStart))
+                await ConsiderRecovery(profile, startup: true, stoppingToken);
 
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
         while (await timer.WaitForNextTickAsync(stoppingToken))
@@ -87,8 +88,15 @@ public sealed class ManagerWorker(ServerManager manager, ScheduleStore schedules
         string result;
         try
         {
-            await manager.RunAsync(schedule.ProfileId, schedule.Operation, schedule.Message, token);
-            result = "Completed";
+            var grace = Math.Clamp(options.ScheduledRestartGraceMinutes, 0, 525600);
+            if (grace > 0 && schedule.RunRequestedAt is null && schedule.Operation is (Operation.Restart or Operation.RestartIfRunning or Operation.ShutdownUpdateRestart) &&
+                manager.StartedWithin(schedule.ProfileId, TimeSpan.FromMinutes(grace)))
+                result = "Skipped because the server recently started.";
+            else
+            {
+                await manager.RunAsync(schedule.ProfileId, schedule.Operation, schedule.Message, token);
+                result = "Completed";
+            }
         }
         catch (Exception ex)
         {

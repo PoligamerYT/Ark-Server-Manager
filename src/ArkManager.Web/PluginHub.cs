@@ -144,9 +144,9 @@ public sealed class PluginHub(ManagerOptions options, ServerManager manager, Ste
         {
             Operation.Start => "startup",
             Operation.Stop or Operation.ForceStop => "shutdown",
-            Operation.Restart => "restart",
-            Operation.Backup or Operation.BackupAndRestart => "backup",
-            Operation.Update or Operation.UpdateAndRestart or Operation.InstallMods => "updateResults",
+            Operation.Restart or Operation.RestartIfRunning => "restart",
+            Operation.Backup or Operation.BackupAndRestart or Operation.BackupLive => "backup",
+            Operation.Update or Operation.UpdateAndRestart or Operation.StopAndUpdate or Operation.ShutdownUpdateRestart or Operation.InstallMods => "updateResults",
             Operation.Announce => "announcement",
             _ => "operation"
         } : "error";

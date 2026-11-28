@@ -8,6 +8,20 @@ retryButton.addEventListener("click", retry);
 const resumeButton = document.getElementById("components-resume-button");
 resumeButton.addEventListener("click", resume);
 
+const updateKey = "ark-panel-update";
+window.arkPanelUpdate = {
+    watch() { sessionStorage.setItem(updateKey, String(Date.now())); },
+    clear() { sessionStorage.removeItem(updateKey); }
+};
+
+function reloadPanel() {
+    const started = Number(sessionStorage.getItem(updateKey));
+    if (started > 0 && Date.now() - started < 10 * 60 * 1000) {
+        window.arkPanelUpdate.clear();
+        location.replace("/?updates=true");
+    } else location.reload();
+}
+
 function handleReconnectStateChanged(event) {
     if (event.detail.state === "show") {
         reconnectModal.showModal();
@@ -16,7 +30,7 @@ function handleReconnectStateChanged(event) {
     } else if (event.detail.state === "failed") {
         document.addEventListener("visibilitychange", retryWhenDocumentBecomesVisible);
     } else if (event.detail.state === "rejected") {
-        location.reload();
+        reloadPanel();
     }
 }
 
@@ -34,7 +48,7 @@ async function retry() {
             // We'll reload the page so the user can continue using the app as quickly as possible.
             const resumeSuccessful = await Blazor.resumeCircuit();
             if (!resumeSuccessful) {
-                location.reload();
+                reloadPanel();
             } else {
                 reconnectModal.close();
             }
@@ -49,7 +63,7 @@ async function resume() {
     try {
         const successful = await Blazor.resumeCircuit();
         if (!successful) {
-            location.reload();
+            reloadPanel();
         }
     } catch {
         reconnectModal.classList.replace("components-reconnect-paused", "components-reconnect-resume-failed");

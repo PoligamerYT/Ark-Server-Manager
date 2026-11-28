@@ -1,0 +1,176 @@
+@inject ServerManager Manager
+@inject IHostApplicationLifetime Lifetime
+@inject PortalText Text
+@implements IAsyncDisposable
+
+<div class="page-title"><h1>@Text["Server monitor"]</h1><p>@PageText["View all managed servers and run maintenance on selected profiles."]</p></div>
+<section class="panel">
+    <div class="actions panel-footer">
+        <button disabled="@RunningBatch" @onclick="SelectAll">@PageText["Select all"]</button>
+        <button disabled="@(RunningBatch || Selection.Count == 0)" @onclick="ClearSelection">@PageText["Clear selection"]</button>
+        <button disabled="@(!CanRun(Operation.Start))" @onclick="() => Prepare(Operation.Start)">@PageText["Start selected"]</button>
+        <button disabled="@(!CanRun(Operation.Stop))" @onclick="() => Prepare(Operation.Stop)">@PageText["Stop selected"]</button>
+        <button disabled="@(!CanRun(Operation.UpdateAndRestart))" @onclick="() => Prepare(Operation.UpdateAndRestart)">@PageText["Update selected"]</button>
+        <button disabled="@(!CanRun(Operation.BackupLive))" @onclick="() => Prepare(Operation.BackupLive)">@PageText["Back up selected"]</button>
+    </div>
+    @if (Pending is { } operation)
+    {
+        <div class="notice panel-footer" role="status">
+            <p>@ConfirmText(operation)</p>
+            <div class="actions"><button @onclick="() => Pending = null">@PageText["Cancel batch"]</button>
+                <button class="primary" disabled="@(!CanRun(operation))" @onclick="() => Execute(operation)">@PageText["Confirm batch"]</button></div>
+        </div>
+    }
+    @if (Progress is not null) { <p class="notice" role="status">@PageText[Progress]</p> }
+    @if (Rows.Count == 0) { <p class="empty">@PageText["No managed servers."]</p> }
+    else
+    {
+        <div class="table-wrap"><table>
+            <thead><tr><th scope="col">@PageText["Select"]</th><th scope="col">@PageText["Server"]</th><th scope="col">@PageText["Status"]</th><th scope="col">@PageText["Players"]</th><th scope="col">CPU</th><th scope="col">@PageText["Memory"]</th><th scope="col">@PageText["Batch result"]</th></tr></thead>
+            <tbody>
+                @foreach (var row in Rows)
+                {
+                    <tr @key="row.Profile.Id">
+                        <td><input type="checkbox" disabled="@RunningBatch" aria-label="Select @row.Profile.Name" checked="@Selection.Contains(row.Profile.Id)"
+                                   @onchange="args => SetSelected(row.Profile.Id, args.Value is true)" /></td>
+                        <td><button class="text-button" @onclick="() => OnOpen.InvokeAsync(row.Profile.Id)">@row.Profile.Name</button><small>@row.Profile.Map</small></td>
+                        <td>@PageText[row.Status.State]</td><td>@row.Players</td>
+                        <td>@(row.Status.Cpu is { } cpu ? $"{cpu:F1}%" : "—")</td>
+                        <td>@(row.Status.MemoryBytes is { } memory ? $"{memory / 1048576.0:F0} MB" : "—")</td>
+                        <td>@PageText[Outcomes.GetValueOrDefault(row.Profile.Id, "—")]</td>
+                    </tr>
+                }
+            </tbody>
+        </table></div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public EventCallback<Guid> OnOpen { get; set; }
+    [Inject] private SteamQuery Query { get; set; } = null!;
+    private readonly HashSet<Guid> Selection = [];
+    private readonly Dictionary<Guid, string> Outcomes = [];
+    private readonly CancellationTokenSource closed = new();
+    private IReadOnlyList<Row> Rows = [];
+    private Task? refreshTask;
+    private Operation? Pending;
+    private bool RunningBatch;
+    private string? Progress;
+    private bool disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Refresh(closed.Token);
+            if (disposed) return;
+            refreshTask = Poll(closed.Token);
+            StateHasChanged();
+        }
+    }
+
+    private async Task Poll(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+                await InvokeAsync(async () => { await Refresh(token); if (!disposed) StateHasChanged(); });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task Refresh(CancellationToken token)
+    {
+        try
+        {
+            Rows = await Task.WhenAll(Manager.AllStatuses().Select(async item =>
+            {
+                var players = "—";
+                if (item.Status.Pid is not null)
+                {
+                    try
+                    {
+                        var query = await Query.ReadAsync(ServerManager.LocalAddress(item.Profile), item.Profile.QueryPort, token);
+                        if (query is not null) players = $"{query.Players}/{query.Slots}";
+                    }
+                    catch (ManagerException) { }
+                }
+                return new Row(item.Profile, item.Status, players);
+            }));
+            Selection.IntersectWith(Rows.Select(row => row.Profile.Id));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception) { Progress = ServerManager.Error(exception); }
+    }
+
+    private void SelectAll() { Selection.UnionWith(Rows.Select(row => row.Profile.Id)); Pending = null; }
+    private void ClearSelection() { Selection.Clear(); Pending = null; }
+    private void SetSelected(Guid id, bool selected)
+    {
+        if (selected) Selection.Add(id);
+        else Selection.Remove(id);
+        Pending = null;
+    }
+    private void Prepare(Operation operation) => Pending = operation;
+    private IEnumerable<Row> Targets(Operation operation) => Rows.Where(row => Selection.Contains(row.Profile.Id) && (operation switch
+    {
+        Operation.Start => row.Status.State == "Stopped",
+        Operation.Stop => row.Status.State == "Running",
+        Operation.UpdateAndRestart => row.Status.State is "Stopped" or "Running",
+        Operation.BackupLive => row.Status.State is "Stopped" or "Running" or "Not installed",
+        _ => false
+    }));
+    private bool CanRun(Operation operation) => !RunningBatch && Targets(operation).Any();
+    private string ConfirmText(Operation operation) => operation switch
+    {
+        Operation.Start => PageText.Format("Start {0} selected server(s)?", Targets(operation).Count()),
+        Operation.Stop => PageText.Format("Save and stop {0} selected server(s)?", Targets(operation).Count()),
+        Operation.UpdateAndRestart => PageText.Format("Update {0} selected server(s)? Running servers may restart.", Targets(operation).Count()),
+        _ => PageText.Format("Back up {0} selected server(s)? Live backups use RCON.", Targets(operation).Count())
+    };
+
+    private async Task Execute(Operation operation)
+    {
+        if (!CanRun(operation)) return;
+        var targets = Targets(operation).Select(row => row.Profile).ToArray();
+        var token = Lifetime.ApplicationStopping;
+        Pending = null;
+        RunningBatch = true;
+        Outcomes.Clear();
+        var completed = 0;
+        try
+        {
+            foreach (var profile in targets)
+            {
+                if (token.IsCancellationRequested) break;
+                Progress = PageText.Format("Processing {0} ({1} of {2}).", profile.Name, completed + 1, targets.Length);
+                Outcomes[profile.Id] = "Running";
+                if (!disposed) StateHasChanged();
+                try
+                {
+                    await Manager.RunAsync(profile.Id, operation, null, token);
+                    Outcomes[profile.Id] = "Completed";
+                }
+                catch (Exception exception) { Outcomes[profile.Id] = ServerManager.Error(exception); }
+                completed++;
+            }
+            Progress = PageText.Format("Finished {0} of {1} selected operations.", completed, targets.Length);
+        }
+        finally
+        {
+            RunningBatch = false;
+            if (!disposed) await Refresh(closed.Token);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        await closed.CancelAsync();
+        if (refreshTask is not null) await refreshTask;
+        closed.Dispose();
+    }
+
+    private sealed record Row(ServerProfile Profile, ServerStatus Status, string Players);
+}

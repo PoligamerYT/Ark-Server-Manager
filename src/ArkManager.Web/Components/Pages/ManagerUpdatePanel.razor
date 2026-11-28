@@ -1,26 +1,54 @@
 @inject PortalText UiText
 @implements IDisposable
 @inject ManagerUpdates Updates
+@inject GitHubManagerReleases GitHub
+@inject PanelUpdater Updater
+@inject IJSRuntime JS
 
 <section class="panel">
     <div class="panel-heading">
-        <div><h2>@UiText["Manager updates"]</h2><p>Installed version @ManagerUpdates.Current</p></div>
-        <button @onclick="Check" disabled="@(!Updates.Configured || Busy)">@((Busy ? "Checking…" : UiText["Check for updates"]))</button>
+        <div><h2>@UiText["Manager updates"]</h2><p>@PageText.Format("Installed version {0}", ManagerUpdates.Current)</p></div>
+        <button @onclick="Check" disabled="@Busy">@PageText[Busy ? "Checking…" : "Check for updates"]</button>
     </div>
-    @if (!Updates.Configured)
+    @if (!Updater.Available)
     {
-        <p class="muted">Configure Manager:ReleaseManifestUrl to enable update checks.</p>
+        <p class="muted">Install the native supervised service to enable in-panel activation.</p>
     }
     @if (Message is not null)
     {
-        <p role="status" class="notice @(Error ? "error" : "")">@Message</p>
+        <p role="status" class="notice @(Error ? "error" : "")">@PageText[Message]</p>
     }
     @if (Release is { } release && release.Version > ManagerUpdates.Current)
     {
         <div class="form-stack">
-            <div><a class="button" href="@release.Package.AbsoluteUri" rel="noreferrer" data-enhance-nav="false">Download @release.Version</a></div>
+            <div><a class="button" href="@release.Package.AbsoluteUri" rel="noreferrer" data-enhance-nav="false">@PageText.Format("Download {0}", release.Version)</a></div>
             <label>SHA-256 <input class="mono" readonly value="@release.Sha256" /></label>
         </div>
+    }
+    @if (GitHubRelease is { } published)
+    {
+        <div class="form-stack">
+            <p><a href="@published.Page" target="_blank" rel="noopener noreferrer">GitHub release @published.Version</a> @published.Published?.ToLocalTime().ToString("g")</p>
+            @if (!string.IsNullOrWhiteSpace(published.Notes))
+            {
+                <details><summary>Release notes</summary><pre class="console">@published.Notes</pre></details>
+            }
+            @if (published.Version > ManagerUpdates.Current && Updater.Available)
+            {
+                <div class="actions"><button class="primary" disabled="@Updating" @onclick="() => Apply(false)">Update now</button></div>
+            }
+        </div>
+    }
+    @if (Latest is { } status) { <p role="status">@status.Phase · @status.Version @status.Detail</p> }
+    @if (Updater.CanRollback)
+    {
+        <button class="danger" disabled="@Updating" @onclick="() => Apply(true)">Roll back panel binaries</button>
+    }
+    @if (History.Length > 0)
+    {
+        <details><summary>Update history</summary><ul>
+            @foreach (var item in History) { <li>@item.At.ToLocalTime().ToString("g") · @item.Version · @item.Phase @item.Detail</li> }
+        </ul></details>
     }
 </section>
 
@@ -30,19 +58,30 @@
     private bool Error;
     private string? Message;
     private ManagerRelease? Release;
+    private GitHubManagerRelease? GitHubRelease;
+    private PanelUpdateState? Latest;
+    private PanelUpdateState[] History = [];
+    private bool Updating;
+
+    protected override void OnInitialized() { Latest = Updater.Status(); History = Updater.History(); }
 
     private async Task Check()
     {
         Busy = true;
         Error = false;
         Release = null;
+        GitHubRelease = null;
         Message = null;
         var token = Close.Token;
         try
         {
-            Release = await Updates.CheckAsync(token);
-            Message = Release.Version > ManagerUpdates.Current
-                ? $"Manager version {Release.Version} is available." : "This manager is up to date.";
+            if (Updates.Configured && !Updater.Available)
+                Release = await Updates.CheckAsync(token);
+            else
+                GitHubRelease = await GitHub.LatestAsync(token);
+            var version = GitHubRelease?.Version ?? Release!.Version;
+            Message = version > ManagerUpdates.Current
+                ? PageText.Format("Manager version {0} is available.", version) : "This manager is up to date.";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception)
@@ -51,6 +90,32 @@
             Message = exception is ManagerException known ? known.Message : "The release manifest could not be read.";
         }
         finally { Busy = false; }
+    }
+
+    private async Task Apply(bool rollback)
+    {
+        if (Updating || !Updater.Available) return;
+        var confirm = rollback ? "Restart the web panel with the previous binaries? Persistent data stays in place." :
+            "Download the selected release and restart the web panel? Running ARK servers will continue.";
+        if (!await JS.InvokeAsync<bool>("confirm", confirm)) return;
+        try
+        {
+            Updater.Queue(rollback ? "previous" : GitHubRelease!.Version.ToString(), rollback);
+            Updating = true;
+            await JS.InvokeVoidAsync("arkPanelUpdate.watch");
+            var start = DateTimeOffset.UtcNow.AddSeconds(-1);
+            do
+            {
+                await Task.Delay(700, Close.Token);
+                Latest = Updater.Status();
+                History = Updater.History();
+                StateHasChanged();
+            } while (Latest is null || Latest.At < start || Latest.Phase is not ("Failed" or "Completed" or "Rolled back"));
+            await JS.InvokeVoidAsync("arkPanelUpdate.clear");
+        }
+        catch (OperationCanceledException) when (Close.IsCancellationRequested) { }
+        catch (Exception exception) { Error = true; Message = ServerManager.Error(exception); }
+        finally { Updating = false; }
     }
 
     public void Dispose()
