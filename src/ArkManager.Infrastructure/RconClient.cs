@@ -50,7 +50,7 @@ public sealed class RconClient
     private static async Task<Packet?> ReadContinuation(Stream stream, CancellationToken token)
     {
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
-        idle.CancelAfter(TimeSpan.FromMilliseconds(300));
+        idle.CancelAfter(TimeSpan.FromSeconds(1));
         var prefix = new byte[4];
         int read;
         try { read = await stream.ReadAsync(prefix.AsMemory(0, 1), idle.Token); }

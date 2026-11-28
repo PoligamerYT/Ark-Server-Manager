@@ -59,6 +59,7 @@ builder.Services.AddHttpClient<SteamDirectory>().ConfigurePrimaryHttpMessageHand
     new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHttpClient<ManagerUpdates>().ConfigurePrimaryHttpMessageHandler(() =>
     new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<GitHubManagerReleases>().ConfigurePrimaryHttpMessageHandler(() =>
     new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddSingleton<PanelUpdater>();

@@ -1,5 +1,6 @@
 using ArkManager.Core;
 using ArkManager.Infrastructure;
+using System.Reflection;
 
 namespace ArkManager.Web;
 
@@ -9,6 +10,8 @@ public sealed class ManagerUpdates(ManagerOptions options, HttpClient client)
 
     public static Version Current { get; } = typeof(ManagerUpdates).Assembly.GetName().Version is { } version
         ? new(version.Major, version.Minor, version.Build) : new(1, 0, 0);
+    public static string? Commit { get; } = typeof(ManagerUpdates).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+').Skip(1).FirstOrDefault();
 
     public bool Configured => !string.IsNullOrWhiteSpace(options.ReleaseManifestUrl);
 

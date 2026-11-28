@@ -8,8 +8,12 @@
 <section class="panel">
     <div class="panel-heading">
         <div><h2>@UiText["Manager updates"]</h2><p>@PageText.Format("Installed version {0}", ManagerUpdates.Current)</p></div>
-        <button @onclick="Check" disabled="@Busy">@PageText[Busy ? "Checking…" : "Check for updates"]</button>
+        <button @onclick="() => Check(true)" disabled="@Busy">@PageText[Busy ? "Checking…" : "Check for updates"]</button>
     </div>
+    @if (ManagerUpdates.Commit is { Length: >= 8 } commit)
+    {
+        <p class="muted" title="@commit">Build <code>@(commit[..8])</code></p>
+    }
     @if (!Updater.Available)
     {
         <p class="muted">Install the native supervised service to enable in-panel activation.</p>
@@ -47,7 +51,12 @@
     @if (History.Length > 0)
     {
         <details><summary>Update history</summary><ul>
-            @foreach (var item in History) { <li>@item.At.ToLocalTime().ToString("g") · @item.Version · @item.Phase @item.Detail</li> }
+            @foreach (var item in History)
+            {
+                <li>@item.At.ToLocalTime().ToString("g") · @item.Version · @item.Phase @item.Detail
+                    @if (item.StartedAt is { } started) { <small>(started @started.ToLocalTime().ToString("g"))</small> }
+                </li>
+            }
         </ul></details>
     }
 </section>
@@ -65,7 +74,14 @@
 
     protected override void OnInitialized() { Latest = Updater.Status(); History = Updater.History(); }
 
-    private async Task Check()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await Check(false);
+        if (!Close.IsCancellationRequested) StateHasChanged();
+    }
+
+    private async Task Check(bool forceRefresh)
     {
         Busy = true;
         Error = false;
@@ -78,7 +94,7 @@
             if (Updates.Configured && !Updater.Available)
                 Release = await Updates.CheckAsync(token);
             else
-                GitHubRelease = await GitHub.LatestAsync(token);
+                GitHubRelease = await GitHub.LatestAsync(token, forceRefresh);
             var version = GitHubRelease?.Version ?? Release!.Version;
             Message = version > ManagerUpdates.Current
                 ? PageText.Format("Manager version {0} is available.", version) : "This manager is up to date.";

@@ -30,7 +30,7 @@ public sealed class RconTests
             await Write(stream, 1, 2, "", token);
             Assert.Equal((2, 2, "ListPlayers"), await Read(stream, token));
             await Write(stream, 2, 0, "1. Test Player, 76561198000000000", token);
-            await Task.Delay(40, token);
+            await Task.Delay(400, token);
             var ending = Encoding.UTF8.GetBytes("\n2. José, 76561198000000001");
             var split = System.Array.IndexOf(ending, (byte)0xc3) + 1;
             await WriteBytes(stream, 2, 0, ending[..split], token);

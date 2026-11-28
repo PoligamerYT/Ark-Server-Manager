@@ -1,12 +1,13 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using ArkManager.Core;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace ArkManager.Web;
 
 public sealed record GitHubManagerRelease(Version Version, Uri Package, string Sha256, Uri Page, string Notes, DateTimeOffset? Published);
 
-public sealed class GitHubManagerReleases(HttpClient client)
+public sealed class GitHubManagerReleases(HttpClient client, IMemoryCache cache)
 {
     public const string Repository = "PoligamerYT/Ark-Server-Manager";
     public static string Platform => (OperatingSystem.IsWindows(), RuntimeInformation.ProcessArchitecture) switch
@@ -18,8 +19,14 @@ public sealed class GitHubManagerReleases(HttpClient client)
         _ => throw new ManagerException("The release feed does not support this OS and architecture.")
     };
 
-    public async Task<GitHubManagerRelease> LatestAsync(CancellationToken token)
+    public async Task<GitHubManagerRelease> LatestAsync(CancellationToken token, bool forceRefresh = true)
     {
+        const string cacheKey = "github-panel-release";
+        if (!forceRefresh && cache.TryGetValue<GitHubManagerRelease>(cacheKey, out var cached) && cached is not null)
+            return cached;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        token = timeout.Token;
         var credential = Credential;
         using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases/latest");
         request.Headers.UserAgent.ParseAdd("ArkManagerWeb/1.0");
@@ -29,7 +36,8 @@ public sealed class GitHubManagerReleases(HttpClient client)
         if (!response.IsSuccessStatusCode)
             throw new ManagerException($"GitHub release discovery returned HTTP {(int)response.StatusCode}. Check repository visibility and release availability.");
         await response.Content.LoadIntoBufferAsync(2_000_000, token);
-        return Read(await response.Content.ReadAsStringAsync(token), Platform, authenticated: credential is not null);
+        var release = Read(await response.Content.ReadAsStringAsync(token), Platform, authenticated: credential is not null);
+        return cache.Set(cacheKey, release, TimeSpan.FromMinutes(15));
     }
 
     internal static string? Credential => Environment.GetEnvironmentVariable("ARK_MANAGER_GITHUB_TOKEN") is { Length: > 0 } value ? value : null;

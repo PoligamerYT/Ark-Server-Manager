@@ -111,7 +111,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
-      ARK_MANAGER_GITHUB_TOKEN: ${{ github.token }}
+      ARK_MANAGER_GITHUB_TOKEN: ${{ github.event.repository.private && github.token || '' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4

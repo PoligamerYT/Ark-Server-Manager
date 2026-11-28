@@ -27,6 +27,7 @@ public sealed class PanelUpdater(GitHubManagerReleases releases, ServerManager m
     {
         var requested = false;
         var maintenance = false;
+        var startedAt = DateTimeOffset.UtcNow;
         string? preparedDirectory = null;
         try
         {
@@ -53,14 +54,15 @@ public sealed class PanelUpdater(GitHubManagerReleases releases, ServerManager m
             manager.BeginPanelMaintenance();
             maintenance = true;
             Write("Restarting", expectedVersion);
-            Storage.Save(Path.Combine(releaseRoot, "update-request.json"), new PanelUpdateState(rollback ? "Rollback" : "Upgrade", expectedVersion, DateTimeOffset.UtcNow));
+            Storage.Save(Path.Combine(releaseRoot, "update-request.json"),
+                new PanelUpdateState(rollback ? "Rollback" : "Upgrade", expectedVersion, DateTimeOffset.UtcNow, StartedAt: startedAt));
             requested = true;
             lifetime.StopApplication();
         }
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Panel update preparation failed.");
-            try { Write("Failed", expectedVersion, ServerManager.Error(exception)); }
+            try { Write("Failed", expectedVersion, ServerManager.Error(exception), startedAt); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
@@ -77,9 +79,9 @@ public sealed class PanelUpdater(GitHubManagerReleases releases, ServerManager m
         }
     }
 
-    private void Write(string phase, string version, string? detail = null)
+    private void Write(string phase, string version, string? detail = null, DateTimeOffset? startedAt = null)
     {
-        var state = new PanelUpdateState(phase, version, DateTimeOffset.UtcNow, detail);
+        var state = new PanelUpdateState(phase, version, DateTimeOffset.UtcNow, detail, startedAt);
         Storage.Save(Path.Combine(root!, "update-status.json"), state);
         if (phase == "Failed") Storage.Save(Path.Combine(root!, "update-history.json"), History().Prepend(state).Take(30).ToArray());
     }

@@ -76,6 +76,7 @@ sealed class PanelSupervisor(InstallLayout layout, ILogger<PanelSupervisor> logg
         var rollback = request.Phase == "Rollback";
         var candidate = rollback ? Previous : Staged;
         var version = request.Version;
+        var started = request.StartedAt ?? request.At;
         try
         {
             if (!rollback && request.Phase != "Upgrade") throw new InvalidDataException("Unsupported update request.");
@@ -99,7 +100,8 @@ sealed class PanelSupervisor(InstallLayout layout, ILogger<PanelSupervisor> logg
             Directory.Move(Storage.SafePath(Backup), Storage.SafePath(Previous));
             File.Delete(Journal);
             File.Delete(Request);
-            Write(rollback ? "Rolled back" : "Completed", version, terminal: true);
+            Write(rollback ? "Rolled back" : "Completed", version, terminal: true, started: started);
+            PruneRecoveryCopies();
             return next;
         }
         catch (Exception error)
@@ -116,10 +118,12 @@ sealed class PanelSupervisor(InstallLayout layout, ILogger<PanelSupervisor> logg
                 var original = Start(Active, suppressAutoStart: true);
                 try { await Ready(original, VersionOf(Active).ToString(3), token); }
                 catch { await Stop(original); throw; }
-                Write("Rolled back", version, "The candidate failed health checks. The previous version passed readiness.", terminal: true);
+                Write("Rolled back", version, "The candidate failed health checks. The previous version passed readiness.", terminal: true, started: started);
+                PruneRecoveryCopies();
                 return original;
             }
-            Write(restored ? "Rolled back" : "Failed", version, "Open the native service log for details.", terminal: true);
+            Write(restored ? "Rolled back" : "Failed", version, "Open the native service log for details.", terminal: true, started: started);
+            PruneRecoveryCopies();
             return null;
         }
     }
@@ -131,7 +135,7 @@ sealed class PanelSupervisor(InstallLayout layout, ILogger<PanelSupervisor> logg
         var restored = RestoreBackup();
         File.Delete(Journal);
         File.Delete(Request);
-        Write(restored ? "Recovered previous release" : "Interrupted", request?.Version ?? "", terminal: true);
+        Write(restored ? "Recovered previous release" : "Interrupted", request?.Version ?? "", terminal: true, started: request?.StartedAt ?? request?.At);
     }
 
     private bool RestoreBackup()
@@ -201,9 +205,31 @@ sealed class PanelSupervisor(InstallLayout layout, ILogger<PanelSupervisor> logg
         }
     }
 
-    private void Write(string phase, string version, string? detail = null, bool terminal = false)
+    private void PruneRecoveryCopies()
     {
-        var result = new PanelUpdateState(phase, version, DateTimeOffset.UtcNow, detail);
+        var configured = Environment.GetEnvironmentVariable("ARK_MANAGER_RELEASE_RETENTION");
+        var keep = int.TryParse(configured, out var limit) ? Math.Clamp(limit, 0, 10) : 1;
+        try
+        {
+            var copies = Directory.EnumerateDirectories(layout.Root).Select(path => new DirectoryInfo(path))
+                .Where(dir => (dir.Attributes & FileAttributes.ReparsePoint) == 0 &&
+                    dir.Name.Split('-', 2) is [("retired" or "rejected" or "failed"), var id] && Guid.TryParseExact(id, "N", out _))
+                .OrderByDescending(dir => dir.LastWriteTimeUtc).Skip(keep).ToArray();
+            foreach (var copy in copies)
+            {
+                var path = Storage.SafePath(copy.FullName);
+                if (Storage.SamePath(Path.GetDirectoryName(path)!, layout.Root)) Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ManagerException)
+        {
+            logger.LogWarning(error, "Could not remove older panel recovery copies.");
+        }
+    }
+
+    private void Write(string phase, string version, string? detail = null, bool terminal = false, DateTimeOffset? started = null)
+    {
+        var result = new PanelUpdateState(phase, version, DateTimeOffset.UtcNow, detail, started);
         Storage.Save(Status, result);
         if (terminal) Storage.Save(History, (Storage.Read<PanelUpdateState[]>(History) ?? []).Prepend(result).Take(30).ToArray());
     }
