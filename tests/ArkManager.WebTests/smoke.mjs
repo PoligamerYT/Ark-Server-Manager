@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { join } from "node:path";
 import { chromium, request } from "playwright-core";
 
 const baseURL = process.env.ARK_TEST_URL ?? "http://127.0.0.1:5080";
@@ -363,7 +366,106 @@ try {
     await page.getByRole("button", { name: "Confirm batch", exact: true }).click();
     await page.getByText("Finished 2 of 2 selected operations.").waitFor();
     assert.equal((await (await authenticated.get(tournamentUrl + "/backups")).json()).length, 1);
-    await page.getByRole("row").filter({ hasText: fixture }).getByRole("button", { name: fixture, exact: true }).click();
+    if (process.env.ARK_TEST_REMOTE_CONSOLE_PORT) {
+        const fixturePort = Number(process.env.ARK_TEST_REMOTE_CONSOLE_PORT);
+        const consolePassword = "Fixture RCON password";
+        const listener = createServer(socket => {
+            let buffered = Buffer.alloc(0);
+            socket.on("data", chunk => {
+                buffered = Buffer.concat([buffered, chunk]);
+                while (buffered.length >= 4 && buffered.length >= 4 + buffered.readInt32LE(0)) {
+                    const length = buffered.readInt32LE(0);
+                    const id = buffered.readInt32LE(4);
+                    const type = buffered.readInt32LE(8);
+                    const message = buffered.subarray(12, length + 2).toString("utf8");
+                    buffered = buffered.subarray(length + 4);
+                    assert.ok(type === 3 || (type === 2 && message === "ListPlayers"));
+                    const body = Buffer.from(type === 3 ? "" : "1. Remote fixture, 76561198000001234");
+                    const reply = Buffer.alloc(body.length + 14);
+                    reply.writeInt32LE(body.length + 10, 0);
+                    reply.writeInt32LE(type === 3 && message !== consolePassword ? -1 : id, 4);
+                    reply.writeInt32LE(type === 3 ? 2 : 0, 8);
+                    body.copy(reply, 12);
+                    if (type === 3) socket.write(reply);
+                    else socket.end(reply);
+                }
+            });
+        });
+        await new Promise(resolve => listener.listen(fixturePort, "127.0.0.1", resolve));
+        try {
+            await page.getByText("Remote RCON console", { exact: true }).click();
+            await page.getByLabel("Remote RCON server").selectOption("Console fixture");
+            await page.getByLabel("Remote RCON password").fill(consolePassword);
+            await page.getByRole("button", { name: "List remote players" }).click();
+            await page.locator('pre[aria-label="Remote RCON response"]').filter({ hasText: "Remote fixture" }).waitFor();
+        } finally {
+            await new Promise(resolve => listener.close(resolve));
+        }
+    }
+    await page.getByRole("button", { name: "Open console for " + fixture, exact: true }).click();
+    await page.getByRole("heading", { name: "Server console", exact: true }).waitFor();
+
+    const csrf = { RequestVerificationToken: (await (await authenticated.get("/api/token")).json()).token };
+    async function setGameUserSettings(url, text) {
+        const endpoint = url + "/ini/GameUserSettings";
+        const current = await (await authenticated.get(endpoint)).json();
+        assert.ok((await authenticated.put(endpoint, { headers: csrf, data: { ...current, text } })).ok());
+    }
+    const syncTargets = [];
+    for (const name of ["Sync destination A", "Sync destination B"]) {
+        const response = await authenticated.post("/api/profiles", { headers: csrf, data: { name } });
+        assert.ok(response.ok());
+        const profile = await response.json();
+        syncTargets.push(profile);
+        await setGameUserSettings("/api/profiles/" + profile.id, "[ServerSettings]\nServerPassword=keep\nServerHardcore=False");
+    }
+    await setGameUserSettings(profileUrl, "[ServerSettings]\nServerPassword=source\nServerHardcore=True");
+    const syncSource = (await (await authenticated.get("/api/profiles")).json()).find(profile => profile.id === saved.id);
+    assert.ok((await authenticated.post("/api/profiles", { headers: csrf, data: { ...syncSource, retainBackups: 7 } })).ok());
+    await page.reload();
+    await page.locator('[data-ready="true"]').waitFor();
+    await page.locator(".sidebar").getByRole("button", { name: fixture }).click();
+    await page.getByRole("button", { name: "Configuration", exact: true }).click();
+    await page.getByText("Synchronize profiles", { exact: true }).click();
+    for (const profile of syncTargets) await page.getByLabel(profile.name, { exact: true }).check();
+    await page.getByLabel("Rules", { exact: true }).check();
+    await page.getByLabel("Profile automation and process settings", { exact: true }).check();
+    await page.getByRole("button", { name: "Preview synchronization" }).click();
+    await page.getByRole("list", { name: "Synchronization preview" }).getByText(/Sync destination B/).waitFor();
+    await page.getByRole("button", { name: "Apply synchronization" }).click();
+    await page.getByText("Synchronized 2 profiles.").waitFor();
+    for (const target of syncTargets) {
+        const config = await (await authenticated.get("/api/profiles/" + target.id + "/ini/GameUserSettings")).json();
+        assert.match(config.text, /ServerHardcore=True/);
+        assert.match(config.text, /ServerPassword=keep/);
+    }
+    const updatedProfiles = await (await authenticated.get("/api/profiles")).json();
+    assert.ok(syncTargets.every(target => updatedProfiles.find(profile => profile.id === target.id)?.retainBackups === 7));
+
+    if (process.env.ARK_TEST_HOST_FILES === "1") {
+        const modsDirectory = join(saved.directory, "ShooterGame", "Content", "Mods");
+        await mkdir(join(modsDirectory, "778899"), { recursive: true });
+        await writeFile(join(modsDirectory, "778899.mod"), "fixture descriptor");
+        await page.getByRole("button", { name: "Mods", exact: true }).click();
+        await page.getByText("Installed Workshop files", { exact: true }).click();
+        await page.getByRole("button", { name: "Scan mod files" }).click();
+        await page.getByRole("row").filter({ hasText: "778899" }).getByText("Inactive", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "Add complete mods to draft" }).click();
+        await page.waitForFunction(() => [...document.querySelectorAll("input")].some(input => input.value === "778899"));
+        assert.equal(await page.getByLabel("Workshop IDs").inputValue(), "778899");
+
+        const saveDirectory = join(saved.directory, "ShooterGame", "Saved", saved.saveDirectoryName || "SavedArks");
+        await mkdir(saveDirectory, { recursive: true });
+        const playerId = "76561198000001234";
+        const playerSave = Buffer.from("Disposable player fixture");
+        await writeFile(join(saveDirectory, playerId + ".arkprofile"), playerSave);
+        await page.getByRole("button", { name: "Players and tribes", exact: true }).click();
+        await page.getByRole("button", { name: "View player " + playerId }).click();
+        const download = page.getByRole("link", { name: "Download player save" });
+        const path = await download.getAttribute("href");
+        assert.equal((await api.get(path)).status(), 401);
+        assert.deepEqual(await (await authenticated.get(path)).body(), playerSave);
+    }
 
     await page.getByRole("button", { name: "Switch theme" }).click();
     await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
@@ -372,6 +474,22 @@ try {
     assert.ok(measures.page <= measures.viewport, JSON.stringify(measures));
     if (process.env.ARK_TEST_MOBILE_SCREENSHOT)
         await page.screenshot({ path: process.env.ARK_TEST_MOBILE_SCREENSHOT, fullPage: true });
+    await page.getByRole("button", { name: "Manager settings", exact: true }).click();
+    await page.getByText("Import desktop manager preferences", { exact: true }).click();
+    await page.getByLabel("Desktop manager preference file").setInputFiles({
+        name: "user.config", mimeType: "text/xml", buffer: Buffer.from(
+            '<configuration><userSettings><Config><setting name="AutoBackup_BackupPeriod"><value>45</value></setting>' +
+            '<setting name="ServerAdminPassword"><value>fixture-secret</value></setting></Config></userSettings></configuration>')
+    });
+    await page.getByText("Prepared 1 manager preferences.").waitFor();
+    assert.deepEqual(JSON.parse(await page.getByLabel("Manager configuration preview").inputValue()), {
+        Manager: { LegacyBackupMinutes: 45 }
+    });
+    await page.getByText("Manager activity", { exact: true }).click();
+    await page.getByRole("button", { name: "Refresh manager activity" }).click();
+    await page.getByLabel("Find manager activity").fill("Sync destination A");
+    await page.getByRole("row").filter({ hasText: "Synchronized settings from another profile." }).waitFor();
+    await page.getByRole("link", { name: "Download activity", exact: true }).waitFor();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByLabel("Administrator password").waitFor();
     assert.deepEqual(browserErrors, []);

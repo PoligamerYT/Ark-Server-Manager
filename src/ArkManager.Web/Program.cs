@@ -311,6 +311,11 @@ api.MapGet("/profiles/{id:guid}/backups", (Guid id, ServerManager manager) => ma
 api.MapGet("/profiles/{id:guid}/world-snapshots", (Guid id, ServerManager manager) => manager.WorldSnapshots(id));
 api.MapGet("/profiles/{id:guid}/saved-accounts", (Guid id, ServerManager manager, CancellationToken cancellationToken) =>
     manager.ReadSavedAccountsAsync(id, cancellationToken));
+api.MapGet("/profiles/{id:guid}/saved-accounts/{kind}/{key}", (Guid id, string kind, string key, ServerManager manager) =>
+{
+    var file = manager.SavedAccountFile(id, kind, key);
+    return Results.File(file, "application/octet-stream", Path.GetFileName(file), enableRangeProcessing: true);
+});
 api.MapGet("/profiles/{id:guid}/metrics", (Guid id, ServerManager manager, MetricsHistory metrics) =>
 {
     manager.Profile(id);

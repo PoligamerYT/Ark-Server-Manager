@@ -47,6 +47,60 @@ public sealed class ManagerTests : IDisposable
     }
 
     [Fact]
+    public void ConfigurationBatchChecksEveryVersionBeforeWriting()
+    {
+        var (manager, _) = Create();
+        var first = manager.Save(new() { Name = "First" });
+        var second = manager.Save(new() { Name = "Second" });
+        var draft = manager.ReadConfig(second.Id, "Game");
+        var changes = new ConfigurationChange[]
+        {
+            new(first.Id, "Game", manager.ReadConfig(first.Id, "Game") with { Text = "[Gameplay]\nRate=2" }),
+            new(second.Id, "Game", draft with { Text = "[Gameplay]\nRate=2" })
+        };
+        var changed = manager.SaveConfig(second.Id, "Game", draft with { Text = "[Other]\nRate=8" });
+        Assert.Throws<ManagerException>(() => manager.SaveConfigurationBatch(changes));
+        Assert.Empty(manager.ReadConfig(first.Id, "Game").Text);
+        Assert.Equal(changed, manager.ReadConfig(second.Id, "Game"));
+
+        changes[1] = changes[1] with { Draft = changed with { Text = changed.Text + "\n[Gameplay]\nRate=2" } };
+        manager.SaveConfigurationBatch(changes);
+        Assert.Equal("2", IniDocument.Get(manager.ReadConfig(first.Id, "Game").Text, "Gameplay", "Rate"));
+        Assert.Equal("8", IniDocument.Get(manager.ReadConfig(second.Id, "Game").Text, "Other", "Rate"));
+    }
+
+    [Fact]
+    public void WorkshopInventoryIncludesInactiveAndIncompleteFiles()
+    {
+        var (manager, _) = Create();
+        var profile = manager.Save(new() { MapWorkshopId = "333" });
+        var folder = Path.Combine(profile.Directory, "ShooterGame", "Content", "Mods");
+        Directory.CreateDirectory(Path.Combine(folder, "111"));
+        File.WriteAllText(Path.Combine(folder, "111.mod"), "");
+        File.WriteAllText(Path.Combine(folder, "222.mod"), "");
+        Directory.CreateDirectory(Path.Combine(folder, "333"));
+        Directory.CreateDirectory(Path.Combine(folder, "not-a-workshop-id"));
+        var config = manager.ReadConfig(profile.Id, "GameUserSettings");
+        manager.SaveConfig(profile.Id, "GameUserSettings", config with { Text = "[ServerSettings]\nActiveMods=111,444" });
+        Assert.Equal([
+            new("111", true, false, true, true),
+            new("222", false, false, false, true),
+            new("333", false, true, true, false)
+        ], manager.InstalledWorkshopFiles(profile.Id));
+    }
+
+    [Fact]
+    public async Task RemoteConsoleRequiresAConfiguredUniqueEndpoint()
+    {
+        var (manager, _) = Create(remoteConsoles: [
+            new("Allowed", "127.0.0.1", 32330), new("Invalid", "0.0.0.0"), new("Duplicate", "127.0.0.1"),
+            new("duplicate", "127.0.0.2")
+        ]);
+        Assert.Equal("Allowed", Assert.Single(manager.RemoteConsoles()).Name);
+        await Assert.ThrowsAsync<ManagerException>(() => manager.RemoteConsoleAsync("127.0.0.2", "password", "ListPlayers", CancellationToken.None));
+    }
+
+    [Fact]
     public void IniEditsRespectExistingFormattingAndRepeatedEntries()
     {
         const string original = "; comment\r\n[Other]\r\nRate=10\r\n\r\n[ServerSettings]\r\nUnknown=value\r\nRate=1\r\n  Rate = 2\r\n+Override=first\r\n+Override=second\r\n";
@@ -231,6 +285,8 @@ public sealed class ManagerTests : IDisposable
         Assert.Equal(1234UL, player.CharacterId);
         Assert.Equal(73, player.TribeId);
         Assert.Equal(1234U, Assert.Single(indexed.Tribes).OwnerId);
+        Assert.Equal(Path.Combine(saves, "73.arktribe"), manager.SavedAccountFile(profile.Id, "tribe", "73"));
+        Assert.Throws<ManagerException>(() => manager.SavedAccountFile(profile.Id, "player", "../76561198000000000"));
 
         static void WriteField(BinaryWriter writer, string name, string type, Action<BinaryWriter> write)
         {
@@ -631,14 +687,16 @@ public sealed class ManagerTests : IDisposable
         Assert.Throws<ManagerException>(() => manager.Save(profile with { TravelOptions = "ClampItemStats=true?Port=9" }));
     }
 
-    private (ServerManager Manager, Storage Storage) Create(string[]? executables = null, int liveSaveDelay = 60)
+    private (ServerManager Manager, Storage Storage) Create(string[]? executables = null, int liveSaveDelay = 60,
+        RemoteConsoleTarget[]? remoteConsoles = null)
     {
-        var options = new ManagerOptions { DataPath = directory, AllowedServerExecutables = executables ?? [], LiveBackupSaveDelaySeconds = liveSaveDelay };
+        var options = new ManagerOptions { DataPath = directory, AllowedServerExecutables = executables ?? [],
+            LiveBackupSaveDelaySeconds = liveSaveDelay, RemoteConsoles = remoteConsoles ?? [] };
         var storage = new Storage(options);
         var platform = new ArkPlatform();
         var tools = new SteamTools(options, platform, storage);
         return (new(storage, platform, new SteamInstaller(platform, tools), new BackupStore(storage),
-            new RconClient(), new WorkshopInstaller(tools)), storage);
+            new RconClient(), new WorkshopInstaller(tools), options: options), storage);
     }
 
     public void Dispose()

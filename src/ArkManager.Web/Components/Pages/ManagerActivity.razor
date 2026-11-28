@@ -1,0 +1,57 @@
+@inject ServerManager Manager
+
+<section class="panel">
+    <details>
+        <summary>Manager activity</summary>
+        <div class="detail-body">
+            <p>View recent operations across managed profiles.</p>
+            <div class="actions">
+                <button @onclick="Load">Refresh manager activity</button>
+                @if (Rows is { Length: > 0 })
+                {
+                    <a class="button" href="@Download" download="ark-manager-activity.txt">Download activity</a>
+                }
+            </div>
+            @if (Rows is { Length: 0 }) { <p class="empty">No profile activity was recorded.</p> }
+            @if (Rows is { Length: > 0 })
+            {
+                <label>Find manager activity<input type="search" @bind="Search" @bind:event="oninput" /></label>
+                <div class="table-wrap"><table>
+                    <thead><tr><th>Time</th><th>Profile</th><th>Activity</th></tr></thead>
+                    <tbody>
+                        @foreach (var row in Filtered)
+                        {
+                            <tr><td>@row.At.ToLocalTime().ToString("g")</td><td>@row.Profile</td><td>@row.Message</td></tr>
+                        }
+                    </tbody>
+                </table></div>
+            }
+            @if (Error is not null) { <p class="notice error" role="status">@Error</p> }
+        </div>
+    </details>
+</section>
+
+@code {
+    private ActivityRow[]? Rows;
+    private string Search = "";
+    private string? Error;
+    private IEnumerable<ActivityRow> Filtered => (Rows ?? []).Where(row =>
+        row.Profile.Contains(Search, StringComparison.OrdinalIgnoreCase) || row.Message.Contains(Search, StringComparison.OrdinalIgnoreCase));
+    private string Download => "data:text/plain;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+        string.Join(Environment.NewLine, Filtered.Select(row => $"{row.At:O}\t{row.Profile}\t{row.Message}"))));
+
+    private void Load()
+    {
+        Error = null;
+        try
+        {
+            Rows = Manager.Profiles().SelectMany(profile => Manager.Activities(profile.Id)
+                .Select(item => new ActivityRow(profile.Name, item.At, item.Message.Contains("Password=", StringComparison.OrdinalIgnoreCase)
+                    ? "Activity omitted because it contains a password." : item.Message)))
+                .OrderByDescending(row => row.At).Take(200).ToArray();
+        }
+        catch (Exception error) { Error = ServerManager.Error(error); }
+    }
+
+    private sealed record ActivityRow(string Profile, DateTimeOffset At, string Message);
+}

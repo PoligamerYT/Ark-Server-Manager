@@ -128,9 +128,15 @@ public sealed record ScheduleRun(DateTimeOffset At, string Result);
 public sealed record ModStatus(string Id, bool Installed);
 public sealed record Installation(bool ExecutablePresent, string? BuildId, IReadOnlyList<ModStatus> Mods);
 public sealed record ConfigFile(string Text, string Version);
+public sealed record ConfigurationChange(Guid ProfileId, string Kind, ConfigFile Draft);
+public sealed record ProfileAutomationChange(Guid ProfileId, long Revision, bool AutoStart, bool Recover,
+    int RetainBackups, ServerPriority Priority, string CpuAffinityMask);
+public sealed record InstalledWorkshopFile(string Id, bool Active, bool Required, bool HasContent, bool HasDescriptor);
+public sealed record RemoteConsoleTarget(string Name, string Address, int Port = 32330);
 
 public sealed class ManagerOptions
 {
+    public RemoteConsoleTarget[] RemoteConsoles { get; set; } = [];
     public int LegacyBackupMinutes { get; set; } = 60;
     public int LegacyUpdateMinutes { get; set; } = 60;
     public int LiveBackupSaveDelaySeconds { get; set; } = 60;

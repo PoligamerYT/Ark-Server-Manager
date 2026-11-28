@@ -1,0 +1,65 @@
+@inject ServerManager Manager
+
+<section class="panel">
+    <details>
+        <summary>Installed Workshop files</summary>
+        <div class="detail-body">
+            <p>Scan the server’s Mods folder for cooked content and descriptors. Add complete entries to the load order draft.</p>
+            <div class="actions">
+                <button @onclick="Scan">Scan mod files</button>
+                @if (Files is { Count: > 0 })
+                {
+                    <button disabled="@(!CanEdit || !Files.Any(CanAdd))" @onclick="AddComplete">Add complete mods to draft</button>
+                }
+            </div>
+            @if (Message is not null) { <p class="notice" role="status">@Message</p> }
+            @if (Files is { Count: > 0 })
+            {
+                <label class="switch"><input type="checkbox" @bind="InactiveOnly" /> Show files outside the saved load order</label>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Workshop ID</th><th>Load order</th><th>Files</th><th>Action</th></tr></thead>
+                        <tbody>
+                            @foreach (var file in Files.Where(file => !InactiveOnly || !file.Active))
+                            {
+                                <tr @key="file.Id">
+                                    <td class="mono">@file.Id</td>
+                                    <td>@(file.Required ? "Map or total conversion" : file.Active ? "Active" : "Inactive")</td>
+                                    <td>@(file.HasContent && file.HasDescriptor ? "Content and descriptor" : file.HasContent ? "Missing descriptor" : "Missing content")</td>
+                                    <td><div class="actions">
+                                        <button disabled="@(!CanEdit || !CanAdd(file))" @onclick="() => Add.InvokeAsync([file.Id])">Add to draft</button>
+                                        <button class="danger" disabled="@(!CanEdit || file.Required)" @onclick="() => Remove.InvokeAsync(file.Id)">Remove files</button>
+                                    </div></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </details>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid ProfileId { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<string> DraftIds { get; set; } = [];
+    [Parameter, EditorRequired] public EventCallback<string[]> Add { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> Remove { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
+    private IReadOnlyList<InstalledWorkshopFile>? Files;
+    private bool InactiveOnly;
+    private string? Message;
+
+    private void Scan()
+    {
+        try
+        {
+            Files = Manager.InstalledWorkshopFiles(ProfileId);
+            Message = Files.Count == 0 ? "No Workshop files were found in the Mods folder." : null;
+        }
+        catch (Exception error) { Files = null; Message = ServerManager.Error(error); }
+    }
+
+    private bool CanAdd(InstalledWorkshopFile file) => file.HasContent && file.HasDescriptor && !file.Required && !DraftIds.Contains(file.Id);
+    private Task AddComplete() => Add.InvokeAsync(Files!.Where(CanAdd).Select(file => file.Id).ToArray());
+}

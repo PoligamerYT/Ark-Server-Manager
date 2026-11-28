@@ -2,12 +2,19 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using ArkManager.Core;
 
 namespace ArkManager.Infrastructure;
 
+public sealed record RconPlayer(string Name, string SteamId);
+
 public sealed class RconClient
 {
+    public static RconPlayer[] ParsePlayers(string reply) =>
+        Regex.Matches(reply, @"(?m)^\s*\d+\.\s*(.*),\s*(\d{17})\s*$", RegexOptions.NonBacktracking)
+            .Select(match => new RconPlayer(match.Groups[1].Value.Trim(), match.Groups[2].Value)).ToArray();
+
     public Task<string> SendAsync(int port, string password, string command, CancellationToken cancellationToken) =>
         SendAsync(IPAddress.Loopback, port, password, command, cancellationToken);
 

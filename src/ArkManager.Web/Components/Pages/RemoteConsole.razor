@@ -1,0 +1,57 @@
+@inject ServerManager Manager
+@inject IHostApplicationLifetime Lifetime
+
+@if (Targets.Count > 0)
+{
+    <section class="panel">
+        <details>
+            <summary>Remote RCON console</summary>
+            <div class="detail-body">
+                <form class="form-stack" @onsubmit="Send" @onsubmit:preventDefault>
+                    <label>Remote RCON server
+                        <select @bind="Target" @bind:after="Clear" disabled="@Sending">
+                            <option value="">Select a server</option>
+                            @foreach (var server in Targets)
+                            {
+                                <option value="@server.Name">@server.Name (@server.Address:@server.Port)</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Remote RCON password<input type="password" autocomplete="off" @bind="Password" @bind:event="oninput" disabled="@Sending" /></label>
+                    <label>Remote RCON command<input class="mono" maxlength="4096" @bind="Command" @bind:event="oninput" disabled="@Sending" /></label>
+                    <div class="actions">
+                        <button type="submit" disabled="@(!CanSend || string.IsNullOrWhiteSpace(Command))">Send remote command</button>
+                        <button type="button" disabled="@(!CanSend)" @onclick='() => Execute("ListPlayers")'>List remote players</button>
+                    </div>
+                </form>
+                @if (Error is not null) { <p class="notice error" role="alert">@Error</p> }
+                @if (Reply is not null) { <pre class="console" aria-label="Remote RCON response">@Reply</pre> }
+            </div>
+        </details>
+    </section>
+}
+
+@code {
+    private IReadOnlyList<RemoteConsoleTarget> Targets => Manager.RemoteConsoles();
+    private string Target = "";
+    private string Password = "";
+    private string Command = "";
+    private string? Reply;
+    private string? Error;
+    private bool Sending;
+    private bool CanSend => !Sending && Target.Length > 0 && !string.IsNullOrWhiteSpace(Password);
+
+    private void Clear() { Password = ""; Command = ""; Reply = null; Error = null; }
+    private Task Send() => Execute(Command);
+
+    private async Task Execute(string command)
+    {
+        if (!CanSend || string.IsNullOrWhiteSpace(command)) return;
+        Sending = true;
+        Error = null;
+        Reply = null;
+        try { Reply = await Manager.RemoteConsoleAsync(Target, Password, command, Lifetime.ApplicationStopping); }
+        catch (Exception error) { Error = ServerManager.Error(error); }
+        finally { Sending = false; }
+    }
+}

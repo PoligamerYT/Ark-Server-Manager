@@ -19,12 +19,12 @@ internal static class LegacyManagerSettings
 
         try
         {
-            var settings = Convert(args[1]);
-            if (settings.Count == 0)
-                throw new ManagerException("No supported ASM manager preferences were present.");
+            using var input = File.OpenRead(args[1]);
+            var (json, count) = Export(input);
             using var target = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            JsonSerializer.Serialize(target, new { Manager = settings }, new JsonSerializerOptions { WriteIndented = true });
-            Console.WriteLine($"Exported {settings.Count} manager preferences.");
+            using var writer = new StreamWriter(target);
+            writer.Write(json);
+            Console.WriteLine($"Exported {count} manager preferences.");
             return 0;
         }
         catch (Exception exception) when (exception is XmlException or IOException or UnauthorizedAccessException or ManagerException)
@@ -34,9 +34,16 @@ internal static class LegacyManagerSettings
         }
     }
 
-    private static Dictionary<string, object> Convert(string file)
+    public static (string Json, int Count) Export(Stream input)
     {
-        using var input = File.OpenRead(file);
+        var settings = Read(input);
+        if (settings.Count == 0)
+            throw new ManagerException("No supported ASM manager preferences were present.");
+        return (JsonSerializer.Serialize(new { Manager = settings }, new JsonSerializerOptions { WriteIndented = true }), settings.Count);
+    }
+
+    private static Dictionary<string, object> Read(Stream input)
+    {
         using var reader = XmlReader.Create(input, new XmlReaderSettings
         {
             DtdProcessing = DtdProcessing.Prohibit,

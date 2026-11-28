@@ -1,0 +1,40 @@
+<section class="panel">
+    <details>
+        <summary>Import desktop manager preferences</summary>
+        <div class="detail-body">
+            <p>Open the desktop ASM <code>user.config</code> to generate settings for the native service. Review the paths before merging them into host configuration.</p>
+            <label>Desktop manager preference file<InputFile OnChange="Read" accept=".config,.xml" /></label>
+            @if (Json is not null)
+            {
+                <label>Manager configuration preview<textarea class="mono" rows="10" readonly value="@Json"></textarea></label>
+                <a class="button" href="@Download" download="asm-manager-settings.json">Download manager settings</a>
+            }
+            @if (Message is not null) { <p class="notice @(Json is null ? "error" : "")" role="status">@Message</p> }
+        </div>
+    </details>
+</section>
+
+@code {
+    private const int MaximumBytes = 2_000_000;
+    private string? Json;
+    private string? Message;
+    private string Download => "data:application/json;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Json!));
+
+    private async Task Read(InputFileChangeEventArgs args)
+    {
+        Json = null;
+        Message = null;
+        try
+        {
+            await using var upload = args.File.OpenReadStream(MaximumBytes);
+            using var buffer = new MemoryStream();
+            await upload.CopyToAsync(buffer);
+            buffer.Position = 0;
+            var export = LegacyManagerSettings.Export(buffer);
+            Json = export.Json;
+            Message = $"Prepared {export.Count} manager preferences.";
+        }
+        catch (System.Xml.XmlException) { Message = "The selected file is not a supported desktop ASM configuration."; }
+        catch (Exception error) { Message = ServerManager.Error(error); }
+    }
+}

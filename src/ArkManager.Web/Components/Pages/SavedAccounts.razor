@@ -1,11 +1,16 @@
 @inject PortalText UiText
 @inject PortalText Language
 @inject ServerManager Manager
+@inject IJSRuntime JS
+@inject IHostApplicationLifetime Lifetime
 
 <section class="panel">
     <div class="panel-heading">
         <div><h2>@Language["Saved players and tribes"]</h2><p>@PageText["Browse the character and tribe saves for this profile."]</p></div>
-        <button @onclick="Load" disabled="@Loading">@Language["Refresh saves"]</button>
+        <div class="actions">
+            <button @onclick="Load" disabled="@Loading">@Language["Refresh saves"]</button>
+            <button @onclick="GetOnline" disabled="@(!Running || LoadingOnline)">Refresh online status</button>
+        </div>
     </div>
     @if (Loading) { <p role="status">@PageText["Reading save files…"]</p> }
     @if (Error is not null) { <p class="notice error" role="alert">@PageText[Error]</p> }
@@ -14,42 +19,132 @@
         @if (Index.Unreadable > 0) { <p class="muted">@Index.Unreadable save files could not be read.</p> }
         @if (Index.Truncated) { <p class="muted">@PageText["Showing the 1,000 most recently updated save files."]</p> }
         <label>@PageText["Find player or tribe"]<input type="search" @bind="Filter" @bind:event="oninput" /></label>
+        <div class="settings-grid">
+            <label>Sort saved players
+                <select @bind="Sort"><option value="updated">Most recently updated</option><option value="name">Name</option><option value="account">Account ID</option></select>
+            </label>
+            @if (Online is not null)
+            {
+                <label>Player status
+                    <select @bind="Presence"><option value="">All saved players</option><option value="online">Online</option><option value="offline">Offline</option></select>
+                </label>
+            }
+        </div>
+        @if (OnlineError is not null) { <p class="notice error" role="status">@OnlineError</p> }
         <div class="table-wrap"><table>
-            <thead><tr><th>@PageText["Account ID"]</th><th>@PageText["Player"]</th><th>@PageText["Character"]</th><th>@PageText["Level"]</th><th>@PageText["Tribe"]</th><th>@PageText["Updated"]</th></tr></thead>
+            <thead><tr><th>@PageText["Account ID"]</th><th>@PageText["Player"]</th><th>@PageText["Character"]</th><th>@PageText["Level"]</th><th>@PageText["Tribe"]</th><th>@PageText["Updated"]</th><th>Details</th></tr></thead>
             <tbody>
-                @foreach (var player in Index.Players.Where(Matches))
+                @foreach (var player in ShownPlayers())
                 {
-                    <tr><td class="mono">@player.AccountId</td><td>@(player.PlayerName ?? "—")</td>
+                    <tr><td class="mono">@player.AccountId</td><td>@(player.PlayerName ?? "—")
+                        @if (Online is not null) { <small>@(Online.Contains(player.AccountId) ? "Online" : "Offline")</small> }
+                    </td>
                         <td>@(player.CharacterName ?? "—") <small>@player.CharacterId</small></td><td>@(player.Level?.ToString() ?? "—")</td>
-                        <td>@TribeLabel(player.TribeId)</td><td>@player.Updated.ToLocalTime().ToString("g")</td></tr>
+                        <td>@TribeLabel(player.TribeId)</td><td>@player.Updated.ToLocalTime().ToString("g")</td>
+                        <td><button aria-label="View player @player.AccountId" @onclick="() => ShowPlayer(player)">View player</button></td></tr>
                 }
             </tbody>
         </table></div>
         <h3>@PageText["Tribes"]</h3>
         <div class="table-wrap"><table>
-            <thead><tr><th>ID</th><th>@UiText["Name"]</th><th>@PageText["Owner character ID"]</th><th>@PageText["Saved players"]</th><th>@PageText["Updated"]</th></tr></thead>
+            <thead><tr><th>ID</th><th>@UiText["Name"]</th><th>@PageText["Owner character ID"]</th><th>@PageText["Saved players"]</th><th>@PageText["Updated"]</th><th>Details</th></tr></thead>
             <tbody>
                 @foreach (var tribe in Index.Tribes.Where(tribe => Contains(tribe.Name) || Contains(tribe.FilenameId)))
                 {
                     <tr><td class="mono">@(tribe.Id?.ToString() ?? tribe.FilenameId)</td><td>@(tribe.Name ?? "—")</td>
                         <td>@(tribe.OwnerId?.ToString() ?? "—")</td><td>@(tribe.Id is int id ? Index.Players.Count(player => player.TribeId == id).ToString() : "—")</td>
-                        <td>@tribe.Updated.ToLocalTime().ToString("g")</td></tr>
+                        <td>@tribe.Updated.ToLocalTime().ToString("g")</td>
+                        <td><button aria-label="View tribe @tribe.FilenameId" @onclick="() => ShowTribe(tribe)">View tribe</button></td></tr>
                 }
             </tbody>
         </table></div>
+        @if (Player is { } selected)
+        {
+            <section class="panel" aria-label="Player details">
+                <h3>@(selected.CharacterName ?? selected.PlayerName ?? selected.AccountId)</h3>
+                <dl class="info-list">
+                    <dt>Steam account ID</dt><dd>@selected.AccountId <button @onclick="() => Copy(selected.AccountId)">Copy Steam ID</button></dd>
+                    <dt>Character ID</dt><dd>@(selected.CharacterId?.ToString() ?? "—")
+                        @if (selected.CharacterId is { } character) { <button @onclick="() => Copy(character.ToString())">Copy character ID</button> }
+                    </dd>
+                    <dt>Level</dt><dd>@(selected.Level?.ToString() ?? "—")</dd>
+                    <dt>Tribe</dt><dd>@TribeLabel(selected.TribeId)</dd>
+                </dl>
+                @if (selected.TribeId is { } id && Index.Tribes.FirstOrDefault(tribe => tribe.Id == id) is { } playerTribe)
+                {
+                    <button @onclick="() => ShowTribe(playerTribe)">View player’s tribe</button>
+                }
+                <a class="button" href="@Download("player", selected.AccountId)" download>Download player save</a>
+            </section>
+        }
+        @if (Tribe is { } selectedTribe)
+        {
+            <section class="panel" aria-label="Tribe details">
+                <h3>@(selectedTribe.Name ?? selectedTribe.FilenameId)</h3>
+                <p>Owner character ID @(selectedTribe.OwnerId?.ToString() ?? "—")</p>
+                <h4>Members with a saved profile</h4>
+                @if (selectedTribe.Id is { } tribeId && Index.Players.Where(player => player.TribeId == tribeId).ToArray() is { Length: > 0 } members)
+                {
+                    <ul>
+                        @foreach (var member in members)
+                        {
+                            <li><button class="text-button" @onclick="() => ShowPlayer(member)">@(member.CharacterName ?? member.PlayerName ?? member.AccountId)</button>
+                                @if (member.CharacterId is { } characterId && characterId == selectedTribe.OwnerId) { <small>Owner</small> }
+                            </li>
+                        }
+                    </ul>
+                }
+                else { <p class="muted">No saved member profiles were found.</p> }
+                <a class="button" href="@Download("tribe", selectedTribe.FilenameId)" download>Download tribe save</a>
+            </section>
+        }
+        @if (CopyMessage is not null) { <p role="status">@CopyMessage</p> }
         @if (Index.Players.Count == 0 && Index.Tribes.Count == 0) { <p class="empty">@PageText["No player or tribe saves were found."]</p> }
     }
 </section>
 
 @code {
     [Parameter, EditorRequired] public Guid ProfileId { get; set; }
+    [Parameter] public bool Running { get; set; }
     private SaveDirectoryIndex? Index;
     private bool Loading;
     private string? Error;
     private string Filter = "";
+    private string Sort = "updated";
+    private string Presence = "";
+    private HashSet<string>? Online;
+    private string? OnlineError;
+    private bool LoadingOnline;
+    private SavedPlayer? Player;
+    private SavedTribe? Tribe;
+    private string? CopyMessage;
     private IReadOnlyDictionary<int, string> TribeNames = new Dictionary<int, string>();
 
     protected override Task OnInitializedAsync() => Load();
+
+    protected override void OnParametersSet()
+    {
+        if (Running) return;
+        Online = null;
+        Presence = "";
+        OnlineError = null;
+    }
+
+    private async Task GetOnline()
+    {
+        LoadingOnline = true;
+        OnlineError = null;
+        try
+        {
+            var reply = await Manager.ConsoleAsync(ProfileId, "ListPlayers", Lifetime.ApplicationStopping);
+            var players = RconClient.ParsePlayers(reply);
+            if (players.Length == 0 && !reply.Trim().Equals("No Players Connected", StringComparison.OrdinalIgnoreCase))
+                throw new ManagerException("The server did not return a recognized player list.");
+            if (Running) Online = players.Select(player => player.SteamId).ToHashSet();
+        }
+        catch (Exception error) { Online = null; Presence = ""; OnlineError = ServerManager.Error(error); }
+        finally { LoadingOnline = false; }
+    }
 
     private async Task Load()
     {
@@ -58,6 +153,9 @@
         try
         {
             Index = await Manager.ReadSavedAccountsAsync(ProfileId, CancellationToken.None);
+            Player = null;
+            Tribe = null;
+            CopyMessage = null;
             TribeNames = Index.Tribes.Where(tribe => tribe.Id is not null && tribe.Name is not null)
                 .GroupBy(tribe => tribe.Id!.Value).ToDictionary(group => group.Key, group => group.First().Name!);
         }
@@ -66,7 +164,27 @@
     }
 
     private string TribeLabel(int? id) => id is not int value ? "—" : TribeNames.TryGetValue(value, out var name) ? name : value.ToString();
+    private string Download(string kind, string key) => $"/api/profiles/{ProfileId}/saved-accounts/{kind}/{Uri.EscapeDataString(key)}";
+    private void ShowPlayer(SavedPlayer player) { Player = player; Tribe = null; CopyMessage = null; }
+    private void ShowTribe(SavedTribe tribe) { Player = null; Tribe = tribe; CopyMessage = null; }
+    private async Task Copy(string id)
+    {
+        try { await JS.InvokeVoidAsync("navigator.clipboard.writeText", id); CopyMessage = "Copied to the clipboard."; }
+        catch (JSException) { CopyMessage = "Clipboard access was denied. Select and copy the ID from the details."; }
+    }
     private bool Contains(string? value) => Filter.Length == 0 || value?.Contains(Filter, StringComparison.OrdinalIgnoreCase) == true;
     private bool Matches(SavedPlayer player) => Contains(player.AccountId) || Contains(player.PlayerName) ||
         Contains(player.CharacterName) || Contains(TribeLabel(player.TribeId));
+
+    private IEnumerable<SavedPlayer> ShownPlayers()
+    {
+        var players = Index!.Players.Where(Matches).Where(player => Online is null || Presence == "" ||
+            (Presence == "online") == Online.Contains(player.AccountId));
+        return Sort switch
+        {
+            "name" => players.OrderBy(player => player.PlayerName ?? player.CharacterName ?? player.AccountId, StringComparer.CurrentCultureIgnoreCase),
+            "account" => players.OrderBy(player => player.AccountId, StringComparer.Ordinal),
+            _ => players
+        };
+    }
 }

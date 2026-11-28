@@ -83,10 +83,13 @@
                 </section>
                 <ManagerUpdatePanel />
                 <PluginPanel />
+                <LegacyPreferenceImporter />
+                <ManagerActivity />
             }
             else if (Tab == "Server monitor")
             {
-                <ServerMonitor OnOpen="Select" />
+                <ServerMonitor OnOpen="Select" OnConsole="OpenConsole" />
+                <RemoteConsole />
             }
             else if (Importing)
             {
@@ -286,6 +289,7 @@
                     case "Configuration":
                         <ConfigurationEditor @key="Selected!.Id" ProfileId="Selected!.Id" CanEdit="@(!Running && !Busy)" SurvivalOfTheFittest="Selected.SurvivalOfTheFittest"
                                              InitialLegacyProfile="@PendingLegacyProfile" OnProfilePreviewed="ClearLegacyPreview" />
+                        <ProfileSync @key="(Selected.Id, Tab)" Source="Selected" />
                         break;
                     case "Mods":
                         var draftIds = ModDraftIds;
@@ -343,6 +347,8 @@
                                 </table></div>
                             }
                         </section>
+                        <InstalledWorkshop @key="Selected!.Id" ProfileId="Selected.Id" DraftIds="draftIds" CanEdit="@(!Busy && !Running)"
+                                           Add="AddInstalledMods" Remove="AskRemoveMod" />
                         break;
                     case "Console":
                         <section class="panel">
@@ -420,7 +426,7 @@
                         </section>
                         break;
                     case "Players and tribes":
-                        <SavedAccounts @key="Selected!.Id" ProfileId="Selected!.Id" />
+                        <SavedAccounts @key="Selected!.Id" ProfileId="Selected!.Id" Running="Running" />
                         <PlayerAccessEditor @key="(Selected!.Id, Tab)" ProfileId="Selected!.Id" CanEdit="@(!Running && !Busy)" />
                         break;
                     case "Metrics":
@@ -539,7 +545,7 @@
     private string Command = "";
     private string? Reply;
     private bool Sending;
-    private IReadOnlyList<PlayerRow> Players = [];
+    private IReadOnlyList<RconPlayer> Players = [];
     private string ModIds = "";
     private IReadOnlyList<string> ModDraftIds
     {
@@ -739,6 +745,7 @@
 
     private void OpenSettings() => Navigate("Manager settings");
     private void OpenMonitor() { Cancel(); Navigate("Server monitor"); }
+    private void OpenConsole(Guid id) { Select(id); Navigate("Console"); }
 
     private void NewProfile()
     {
@@ -835,6 +842,9 @@
         Show("Mod load order saved.");
     });
 
+    private void AddInstalledMods(string[] ids) => Try(() =>
+        ModIds = string.Join(",", WorkshopInstaller.Parse(string.Join(",", WorkshopInstaller.Parse(ModIds).Concat(ids).Distinct()))));
+
     private void AddWorkshopItem(string id) => Try(() =>
     {
         var ids = WorkshopInstaller.Parse(ModIds);
@@ -930,13 +940,13 @@
     private Task SubmitCommand() => SendCommand(Command);
     private Task ListPlayers() => SendCommand("ListPlayers");
 
-    private async Task KickPlayer(PlayerRow player)
+    private async Task KickPlayer(RconPlayer player)
     {
         await SendCommand("KickPlayer " + player.SteamId);
         await ListPlayers();
     }
 
-    private void BanPlayer(PlayerRow player) => Ask("Ban player?", $"Block {player.Name} ({player.SteamId}) from this server.",
+    private void BanPlayer(RconPlayer player) => Ask("Ban player?", $"Block {player.Name} ({player.SteamId}) from this server.",
         () => _ = SendCommand("BanPlayer " + player.SteamId));
     private async Task SendCommand(string command)
     {
@@ -950,10 +960,7 @@
             {
                 Reply = reply.Length == 0 ? "Server returned an empty response." : reply;
                 if (command == "ListPlayers")
-                {
-                    Players = System.Text.RegularExpressions.Regex.Matches(reply, @"(?m)^\s*\d+\.\s*(.*),\s*(\d{17})\s*$")
-                        .Select(match => new PlayerRow(match.Groups[1].Value.Trim(), match.Groups[2].Value)).ToArray();
-                }
+                    Players = RconClient.ParsePlayers(reply);
             }
             Command = "";
         }
@@ -1012,7 +1019,6 @@
     private async Task ToggleTheme() => await JS.InvokeVoidAsync("arkTheme.toggle");
     private void Try(Action action) { try { action(); } catch (Exception ex) { Show(ServerManager.Error(ex), true); } }
     private void Show(string message, bool error = false) { Message = message; IsError = error; }
-    private sealed record PlayerRow(string Name, string SteamId);
     private string RecurrenceText(Schedule job) => job.Weekdays is { Length: > 0 } days
         ? string.Join(", ", days.Select(PortalText.DayName)) + $" · {job.LocalTime:HH:mm}"
         : PageText.Format("every {0} min", job.IntervalMinutes);

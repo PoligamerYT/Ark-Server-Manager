@@ -429,6 +429,27 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             ids.Select(mod => new ModStatus(mod, workshop.Installed(root, mod))).ToArray());
     }
 
+    public IReadOnlyList<InstalledWorkshopFile> InstalledWorkshopFiles(Guid id)
+    {
+        var profile = Profile(id);
+        var directory = Storage.SafePath(Path.Combine(Root(profile), "ShooterGame", "Content", "Mods"));
+        if (!Directory.Exists(directory))
+            return [];
+        var active = WorkshopInstaller.Parse(IniDocument.Get(ReadConfig(id, "GameUserSettings").Text, "ServerSettings", "ActiveMods"))
+            .ToHashSet();
+        var files = new DirectoryInfo(directory).EnumerateFileSystemInfos()
+            .Where(entry => !entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            .Select(entry => (Entry: entry, Id: entry is DirectoryInfo ? entry.Name :
+                entry.Extension.Equals(".mod", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(entry.Name) : ""))
+            .Where(item => ulong.TryParse(item.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var number) &&
+                number != 0 && number.ToString(CultureInfo.InvariantCulture) == item.Id)
+            .GroupBy(item => item.Id)
+            .OrderByDescending(group => active.Contains(group.Key)).ThenBy(group => group.Key.Length).ThenBy(group => group.Key);
+        return files.Select(group => new InstalledWorkshopFile(group.Key, active.Contains(group.Key),
+            group.Key == profile.MapWorkshopId || group.Key == profile.TotalConversionId,
+            group.Any(item => item.Entry is DirectoryInfo), group.Any(item => item.Entry is FileInfo))).ToArray();
+    }
+
     public IReadOnlyList<Activity> Activities(Guid id)
     {
         Profile(id);
@@ -614,20 +635,88 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
     {
         lock (gate)
         {
-            EnsureIdle(id);
-            var profile = Profile(id);
-            RequireStopped(profile);
-            BackupStore.Recover(Saved(profile));
-            if (file.Text is null || file.Text.Length > 2_000_000 || file.Text.Contains('\0'))
-                throw new ManagerException("Configuration text is invalid or exceeds 2 million characters.");
-            if (ReadConfig(id, kind).Version != file.Version)
-                throw new ManagerException("The file changed on disk. Reload it before saving.");
-            if (kind == "GameUserSettings")
-                WorkshopInstaller.Parse(IniDocument.Get(file.Text, "ServerSettings", "ActiveMods"));
-            var path = IniPath(profile, kind);
+            var path = PrepareConfigSave(id, kind, file);
             Storage.Write(path, file.Text, ExistingEncoding(path));
             return new(file.Text, IniDocument.Version(file.Text));
         }
+    }
+
+    public void SaveConfigurationBatch(IReadOnlyList<ConfigurationChange> changes, IReadOnlyList<ProfileAutomationChange>? automation = null)
+    {
+        automation ??= [];
+        var ids = changes.Select(change => change.ProfileId).Concat(automation.Select(change => change.ProfileId)).Distinct().ToArray();
+        if (ids.Length is < 1 or > 50 || changes.Count > 150 ||
+            changes.Select(change => (change.ProfileId, change.Kind)).Distinct().Count() != changes.Count ||
+            automation.Select(change => change.ProfileId).Distinct().Count() != automation.Count)
+            throw new ManagerException("Select up to 50 different profiles and preview the settings again.");
+        lock (gate)
+        {
+            var profiles = LoadProfiles();
+            foreach (var change in automation)
+            {
+                var current = profiles.SingleOrDefault(profile => profile.Id == change.ProfileId) ?? throw new ManagerException("Server profile not found.");
+                EnsureIdle(current.Id);
+                RequireStopped(current);
+                if (current.Revision != change.Revision)
+                    throw new ManagerException("A destination profile changed. Preview the synchronization again.");
+                var updated = current with
+                {
+                    AutoStart = change.AutoStart, Recover = change.Recover, RetainBackups = change.RetainBackups,
+                    Priority = change.Priority, CpuAffinityMask = change.CpuAffinityMask, Revision = current.Revision + 1
+                };
+                updated.Validate();
+                profiles[profiles.IndexOf(current)] = updated;
+            }
+            var prepared = changes.Select(change =>
+            {
+                var path = PrepareConfigSave(change.ProfileId, change.Kind, change.Draft);
+                return (Path: path, change.Draft.Text, Previous: File.Exists(path) ? File.ReadAllText(path) : null,
+                    Encoding: ExistingEncoding(path));
+            }).ToArray();
+            var written = 0;
+            try
+            {
+                foreach (var item in prepared)
+                {
+                    Storage.Write(item.Path, item.Text, item.Encoding);
+                    written++;
+                }
+                if (automation.Count > 0)
+                    Storage.Save(ProfilesPath, profiles);
+            }
+            catch (Exception original) when (written > 0)
+            {
+                var errors = new List<Exception>();
+                foreach (var item in prepared.Take(written).Reverse())
+                {
+                    try
+                    {
+                        if (item.Previous is null) File.Delete(item.Path);
+                        else Storage.Write(item.Path, item.Previous, item.Encoding);
+                    }
+                    catch (Exception error) { errors.Add(error); }
+                }
+                if (errors.Count > 0) throw new AggregateException("Some configuration changes could not be reverted.", errors.Prepend(original));
+                throw;
+            }
+            foreach (var id in ids)
+                Report(id, "Synchronized settings from another profile.");
+        }
+    }
+
+    private string PrepareConfigSave(Guid id, string kind, ConfigFile file)
+    {
+        EnsureIdle(id);
+        var profile = Profile(id);
+        RequireStopped(profile);
+        BackupStore.Recover(Saved(profile));
+        if (file.Text is null || file.Text.Length > 2_000_000 || file.Text.Contains('\0'))
+            throw new ManagerException("Configuration text is invalid or exceeds 2 million characters.");
+        if (ReadConfig(id, kind).Version != file.Version)
+            throw new ManagerException("The file changed on disk. Reload it before saving.");
+        if (kind == "GameUserSettings")
+            WorkshopInstaller.Parse(IniDocument.Get(file.Text, "ServerSettings", "ActiveMods"));
+        return IniPath(profile, kind);
     }
 
     public async Task<string> ReadLogAsync(Guid id, CancellationToken token)
@@ -652,6 +741,40 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
 
     public Task<string> ConsoleAsync(Guid id, string command, CancellationToken token) =>
         SendRcon(Profile(id), command, token);
+
+    public IReadOnlyList<RemoteConsoleTarget> RemoteConsoles() =>
+        (options?.RemoteConsoles ?? []).Where(target => !string.IsNullOrWhiteSpace(target.Name) &&
+            target.Port is >= 1 and <= 65535 && ParseRemoteAddress(target.Address) is not null)
+            .GroupBy(target => target.Name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() == 1)
+            .Select(group => group.Single()).ToArray();
+
+    public Task<string> RemoteConsoleAsync(string name, string password, string command, CancellationToken token)
+    {
+        var target = RemoteConsoles().SingleOrDefault(target => target.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ManagerException("Select a remote RCON server configured by the host.");
+        return rcon.SendAsync(ParseRemoteAddress(target.Address)!, target.Port, password, command, token);
+    }
+
+    private static IPAddress? ParseRemoteAddress(string value) => IPAddress.TryParse(value, out var address) &&
+        address.AddressFamily == AddressFamily.InterNetwork && !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.Broadcast) &&
+        address.GetAddressBytes()[0] < 224 ? address : null;
+
+    public string SavedAccountFile(Guid id, string kind, string key)
+    {
+        if (key.Length is < 1 or > 128 || key.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_')))
+            throw new ManagerException("Select a valid player or tribe save.");
+        var extension = kind switch
+        {
+            "player" => ".arkprofile",
+            "tribe" => ".arktribe",
+            _ => throw new ManagerException("Select a valid player or tribe save.")
+        };
+        var profile = Profile(id);
+        var directory = Storage.SafePath(Path.Combine(Saved(profile), BackupStore.SaveFolder(profile)));
+        var file = Storage.SafePath(Path.Combine(directory, key + extension));
+        if (!File.Exists(file)) throw new ManagerException("The selected player or tribe save was not found.");
+        return file;
+    }
 
     public static string Error(Exception ex) => ex switch
     {

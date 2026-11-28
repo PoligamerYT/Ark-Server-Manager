@@ -131,6 +131,8 @@
     ];
 
     private string StatGroup = Groups[0].Key;
+    internal static IEnumerable<string> SynchronizableKeys() => Overrides.Concat(ExperienceCaps).Select(entry => entry.Key)
+        .Concat(Groups.SelectMany(group => Enumerable.Range(0, Stats.Length).Select(index => $"{group.Key}[{index}]")));
     private string OverrideKey = Overrides[0].Key;
     private string? Error;
     private string TerrainProperty = ProceduralTerrain.Fields[0].Property;

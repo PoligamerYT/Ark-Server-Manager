@@ -11,6 +11,12 @@ The reference UI was inspected through MainWindow and ServerSettingsControl BAML
 | Custom INI, Level, Spawn, Stack and Supply Crate sections | Raw and structured editors for stat arrays, level ramps, engrams, spawn rules, stack sizes, crafting costs, supply crates, transfer restrictions and procedural terrain. |
 | RCON, mod list and save restoration windows | Console, Mods and Backups sections within the selected profile. |
 | Application settings, global actions and theme | Manager settings, release checks, plug-in status, language selection and a persistent theme switch. Host-owned paths come from backend configuration. |
+| Profile synchronization | **Configuration → Synchronize profiles** previews selected settings groups and applies them to multiple stopped profiles of the same edition. The automation group copies startup, crash recovery, backup retention, priority and affinity settings. Each destination keeps its identity, ports, paths, credentials and scheduled jobs. |
+| Installed Workshop files | **Mods → Installed Workshop files** inventories cooked content and descriptor files, including entries outside the saved load order. Complete entries can be added to the draft. Confirmed removals use the profile recovery folder. |
+| Open RCON and player or tribe dialogs | Server Monitor links each profile to its console and can show a remote RCON console. **Players and tribes** provides sorting, ID copying, online and offline filters when RCON responds, tribe member links and authenticated save downloads. |
+| Desktop settings migration and log folder | **Manager settings** imports supported desktop preferences into a downloadable host configuration and searches or downloads recent operation history across profiles. |
+
+To add a remote RCON console, set `Manager__RemoteConsoles__0__Name`, `Manager__RemoteConsoles__0__Address` and `Manager__RemoteConsoles__0__Port` on the host. Add further entries with consecutive indices. Use an IPv4 address. The default port is 32330. Enter the server password in the panel when using the console. The manager holds it in the current browser session's circuit memory. Use RCON over a trusted network because the protocol sends its password and commands without encryption.
 
 The web interface uses distinct typography, colors and components. The profile rail stays visible on desktop and adapts above the main view at mobile widths. Native labels, controls, visible focus and keyboard interaction are available on both themes.
 
