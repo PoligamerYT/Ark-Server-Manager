@@ -81,6 +81,7 @@
                     </div>
                     <p class="muted">@PageText["Set host paths and remote access in appsettings.json or the Manager environment variables."]</p>
                 </section>
+                <AppearancePanel @ref="Appearance" />
                 <ManagerUpdatePanel />
                 <PluginPanel />
                 <LegacyPreferenceImporter />
@@ -154,8 +155,24 @@
                 @if (Selected is not null)
                 {
                     <nav class="tabs" aria-label="@PageText["Server sections"]">
-                        @foreach (var tab in Tabs)
+                        @foreach (var tab in PrimaryTabs)
                         { <button class="@(Tab == tab ? "active" : "")" aria-current="@(Tab == tab ? "page" : null)" @onclick="() => Navigate(tab)">@Language[tab]</button> }
+                        <select class="section-picker @(MoreTab.Length > 0 ? "active" : "")"
+                                aria-label="@PageText["More sections"]" @bind:get="MoreTab" @bind:set='(tab => Navigate(tab ?? "Administration"))'>
+                            <option value="" disabled>@PageText["More sections"]</option>
+                            <optgroup label="@PageText["Server tools"]">
+                                @foreach (var tab in ToolTabs)
+                                {
+                                    <option value="@tab">@Language[tab]</option>
+                                }
+                            </optgroup>
+                            <optgroup label="@PageText["Monitoring"]">
+                                @foreach (var tab in MonitoringTabs)
+                                {
+                                    <option value="@tab">@Language[tab]</option>
+                                }
+                            </optgroup>
+                        </select>
                     </nav>
                 }
 
@@ -260,7 +277,7 @@
                                                 }
                                             </dl>
                                         </details>
-                                        <div class="wide"><LaunchSwitches @key="Draft.Id" Profile="Draft" Changed="StateHasChanged" /></div>
+                                        <div class="wide"><LaunchSwitches @key="Draft.Id" Profile="Draft" ExistingProfile="@(Selected is not null)" Changed="StateHasChanged" /></div>
                                     </div>
                                     <div class="actions panel-footer">
                                         @if (Selected is not null) { <a class="button" href="@($"/api/profiles/{Selected.Id}/export")" download>@PageText["Export profile"]</a><button @onclick="AskDuplicate">Duplicate profile</button><button class="danger" @onclick="AskDelete">@PageText["Delete profile"]</button> }
@@ -513,7 +530,10 @@
 </AuthorizeView>
 
 @code {
-    private static readonly string[] Tabs = ["Administration", "Configuration", "Mods", "Console", "Backups", "Scheduler", "Activity", "Players and tribes", "Metrics", "Game data", "TEKWrapper"];
+    private static readonly string[] PrimaryTabs = ["Administration", "Configuration", "Mods", "Console"];
+    private static readonly string[] ToolTabs = ["Backups", "Scheduler", "Players and tribes", "Game data", "TEKWrapper"];
+    private static readonly string[] MonitoringTabs = ["Activity", "Metrics"];
+    private string MoreTab => PrimaryTabs.Contains(Tab) ? "" : Tab;
     private static readonly string[] Maps = ["TheIsland", "TheCenter", "ScorchedEarth_P", "Ragnarok", "Aberration_P", "Extinction",
         "Valguero_P", "Genesis", "CrystalIsles", "Gen2", "LostIsland", "Fjordur"];
     private static readonly Operation[] Schedulable = [Operation.Backup, Operation.Restart, Operation.Update, Operation.Announce,
@@ -1016,7 +1036,14 @@
     private void CloseConfirm() => ConfirmAction = null;
     private void Confirm() { var action = ConfirmAction; CloseConfirm(); action?.Invoke(); }
 
-    private async Task ToggleTheme() => await JS.InvokeVoidAsync("arkTheme.toggle");
+    private AppearancePanel? Appearance;
+
+    private async Task ToggleTheme()
+    {
+        await JS.InvokeVoidAsync("arkTheme.toggle");
+        if (Tab == "Manager settings" && Appearance is not null)
+            await Appearance.Refresh();
+    }
     private void Try(Action action) { try { action(); } catch (Exception ex) { Show(ServerManager.Error(ex), true); } }
     private void Show(string message, bool error = false) { Message = message; IsError = error; }
     private string RecurrenceText(Schedule job) => job.Weekdays is { Length: > 0 } days

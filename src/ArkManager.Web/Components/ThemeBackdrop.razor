@@ -1,0 +1,14 @@
+@inject Storage Storage
+
+@foreach (var edition in ThemeArtwork.Editions.Where(edition => edition.Id != "default"))
+{
+    var background = ThemeArtwork.Url(Storage, edition.Id, "background");
+    var character = ThemeArtwork.CharacterUrl(Storage, edition.Id);
+    <div class="edition-scene" data-scene="@edition.Id" aria-hidden="true">
+        <div class="edition-landscape" style="@(background is null ? null : $"background-image: url('{background}')")"></div>
+        @if (character is not null)
+        {
+            <div class="edition-character" style="@($"background-image: url('{character}')")"></div>
+        }
+    </div>
+}

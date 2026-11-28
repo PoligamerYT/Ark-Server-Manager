@@ -145,6 +145,7 @@
                                 else
                                 {
                                     <input type="@(sensitive ? "password" : entry.Type.StartsWith("int") || entry.Type.StartsWith("float") || entry.Type.StartsWith("double") ? "number" : "text")"
+                                           name="@($"ark-config-{entry.Section}-{entry.Key}")" autocomplete="@(sensitive ? "section-arkconfig new-password" : "off")"
                                            step="@(entry.Type.StartsWith("int") ? "1" : "any")" value="@LegacySettingRules.ToEditor(entry, value)" disabled="@(!enabled)"
                                            min="@entry.Minimum?.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                            max="@entry.Maximum?.ToString(System.Globalization.CultureInfo.InvariantCulture)"

@@ -306,7 +306,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 IsTrue(setting.LegacyProperty))
                 .Select(setting => setting.Argument).ToList();
             if (legacy.TryGetProperty("UseBattlEye", out var battleye) && battleye.ValueKind == JsonValueKind.False)
-                switches.Add("-NoBattlEye");
+                switches.Add(LaunchSettings.DisableBattlEye);
             var eventName = String("EventName", "");
             if (eventName is { Length: > 0 and <= 80 } && eventName.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-'))
                 switches.Add("-ActiveEvent=" + eventName);
@@ -563,6 +563,13 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
     private ServerProfile ResolveLaunchProfile(ServerProfile profile)
     {
         var resolved = ResolveMap(profile);
+        if (InspectTekNative(profile).Condition == TekNativeCondition.Official)
+        {
+            var flags = resolved.ExtraArguments().Where(argument =>
+                !argument.Split('=', 2)[0].Equals(LaunchSettings.DisableBattlEye, StringComparison.OrdinalIgnoreCase) &&
+                !argument.Split('=', 2)[0].Equals("-BattlEye", StringComparison.OrdinalIgnoreCase));
+            resolved = resolved with { LaunchOptions = string.Join('\n', flags.Append(LaunchSettings.DisableBattlEye)) };
+        }
         if (resolved.TekInformation is { Enabled: true, Publish: true, InformationUrl: null or "" } metadata)
         {
             if (options?.PublicTekInformationBaseUrl is not { Length: > 0 } address)
@@ -608,9 +615,10 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
     public string TekNativeLayout(Guid id)
         => InspectTekNative(id).Summary;
 
-    public TekNativeState InspectTekNative(Guid id)
+    public TekNativeState InspectTekNative(Guid id) => InspectTekNative(Profile(id));
+
+    private TekNativeState InspectTekNative(ServerProfile profile)
     {
-        var profile = Profile(id);
         var architecture = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture;
         var platformOs = OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : "Unsupported";
         var checkedAt = DateTimeOffset.UtcNow;

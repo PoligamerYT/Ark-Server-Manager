@@ -119,9 +119,12 @@ fieldset:disabled { opacity: .65; }
 .profile-title { display: flex; align-items: flex-end; gap: 1rem; justify-content: space-between; }
 .actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .badge { display: inline-flex; align-items: center; gap: .45rem; padding: .37rem .72rem; border: 1px solid var(--line-strong); border-radius: 2rem; color: var(--muted); white-space: nowrap; font-size: .83rem; }
-.tabs { display: flex; gap: .35rem; border-bottom: 1px solid var(--line); margin: 0 0 1.2rem; overflow-x: auto; }
+.tabs { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; border-bottom: 1px solid var(--line); margin: 0 0 1.2rem; }
 .tabs button { color: var(--muted); white-space: nowrap; background: transparent; border: 1px solid transparent; border-bottom-width: 2px; border-radius: .35rem .35rem 0 0; padding: .68rem .82rem; }
 .tabs button.active { border-bottom-color: var(--accent); color: var(--accent); }
+.tabs .section-picker { width: auto; max-width: 100%; margin: .2rem 0; font-weight: 610; cursor: pointer; }
+.tabs .section-picker.active { border-color: var(--accent); color: var(--accent); }
+.tabs .section-picker option { color: var(--text); }
 .overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .75rem; margin-bottom: .9rem; }
 .metric { display: grid; gap: .36rem; padding: .88rem 1rem; border: 1px solid var(--line); background: var(--surface); border-radius: .65rem; }
 .metric span { color: var(--muted); font-size: .78rem; }
@@ -130,6 +133,9 @@ fieldset:disabled { opacity: .65; }
 .panel-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem; margin-bottom: .95rem; }
 .panel-heading p, .modal p { margin-top: .4rem; line-height: 1.45; }
 .panel-heading:only-child { margin-bottom: 0; }
+.tek-heading { margin-bottom: .45rem; }
+.tek-heading-copy { flex: 1 1 22rem; min-width: 0; }
+.tek-heading-copy p { margin-top: .25rem; }
 .panel-footer { justify-content: flex-end; margin-top: 1rem; padding-top: .85rem; border-top: 1px solid var(--line); }
 .empty { padding: 1rem 0; }
 .welcome { min-height: 17rem; display: grid; place-items: center; align-content: center; gap: .85rem; text-align: center; }
@@ -196,7 +202,7 @@ progress { width: 100%; accent-color: var(--accent); }
     .rail-bottom { display: block; }
     .connection { display: none; }
     .topbar { min-height: 3.5rem; }
-    .tabs { flex-wrap: wrap; gap: .1rem; }
+    .tabs { gap: .1rem; }
     .tabs button { padding: .5rem .55rem; }
     .profile-grid { grid-template-columns: minmax(0, 1fr); }
     .activity-list li { grid-template-columns: minmax(0, 1fr) auto; }

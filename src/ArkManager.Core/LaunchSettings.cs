@@ -8,6 +8,7 @@ public sealed record TravelSetting(string Name, string Label, string Type);
 
 public static class LaunchSettings
 {
+    public const string DisableBattlEye = "-NoBattlEye";
     public static IReadOnlyList<TravelSetting> Travel { get; } =
     [
         new("ServerAutoForceRespawnWildDinosInterval", "Wild creature respawn interval in seconds", "integer"),
@@ -56,7 +57,7 @@ public static class LaunchSettings
     public static IReadOnlyList<LaunchSwitch> Switches { get; } =
     [
         new("Administration", "Enable the exclusive join list", "EnableExclusiveJoin", "-exclusivejoin"),
-        new("Administration", "Disable BattlEye", "", "-NoBattlEye"),
+        new("Administration", "Disable BattlEye", "", DisableBattlEye),
         new("Administration", "Disable Valve Anti-Cheat", "DisableValveAntiCheatSystem", "-insecure"),
         new("Administration", "Allow Epic and Steam crossplay", "Crossplay", "-crossplay"),
         new("Administration", "Allow Epic players only", "EpicOnly", "-epiconly"),

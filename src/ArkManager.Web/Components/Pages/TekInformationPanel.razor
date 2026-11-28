@@ -7,135 +7,90 @@
 @inject IJSRuntime JS
 
 <section class="panel">
-    <div class="panel-heading"><div><h2>TEKWrapper</h2><p>@Native?.Summary</p></div>
-        <button @onclick="CheckLayout">Check native layout</button>
-        <button disabled="@CheckingUpstream" @onclick="() => CheckUpstream(true)">
-            @(CheckingUpstream ? "Checking upstream…" : "Check upstream release")
-        </button>
-        <a class="button" href="https://github.com/Nuclearistt/TEKWrapper/releases" target="_blank" rel="noopener noreferrer">Upstream releases</a>
+    <div class="panel-heading tek-heading">
+        <div class="tek-heading-copy">
+            <h2>TEKWrapper</h2>
+            <p>@PageText["TEK Wrapper is a library for ARK: Survival Evolved dedicated server that allows users that don't own the game and/or DLCs to join by ignoring the result of Steam's ownership checks."]</p>
+        </div>
+        <div class="actions">
+            @if (Management.Managed is null)
+            {
+                var canInstall = !Busy && !CheckingUpstream && Management.PendingRecovery is null &&
+                    Native is { Condition: TekNativeCondition.NotInstalled, LibraryPresent: true };
+                <button class="@(canInstall ? "primary" : null)" disabled="@(!canInstall)" @onclick="Install">@PageText["Install TEKWrapper"]</button>
+            }
+            @if (Management.PendingRecovery is null && Management.Managed is not null)
+            {
+                <button class="primary" disabled="@(Busy || CheckingUpstream)" @onclick="Install">@InstallLabel()</button>
+                @if (Management.Managed.PreviousBackupId is not null)
+                {
+                    <button disabled="@Busy" @onclick="Rollback">@PageText["Roll back TEKWrapper"]</button>
+                }
+                <button class="danger" disabled="@Busy" @onclick="Uninstall">@PageText["Uninstall and restore original"]</button>
+            }
+            @if (Management.PendingRecovery is not null)
+            {
+                <button class="primary" disabled="@Busy" @onclick="Recover">@PageText["Recover interrupted operation"]</button>
+            }
+        </div>
     </div>
     @if (Native is { } native)
     {
-        <dl class="info-list">
-            <dt>Native state</dt><dd><span class="badge">@NativeLabel(native.Condition)</span> @native.Platform @native.Architecture</dd>
-            <dt>Primary library</dt><dd>@(native.LibraryPresent ? "Present" : "Missing") @if (native.LibrarySha256 is { } hash) { <small class="mono">@hash[..Math.Min(16, hash.Length)]…</small> }</dd>
-            <dt>Companion library</dt><dd>@(native.CompanionPresent ? "Present" : "Missing")</dd>
-            <dt>Official version</dt><dd>@(native.OfficialVersion ?? "Unknown or not an official TEKWrapper build")</dd>
-            @if (Upstream is { } upstream)
-            {
-                <dt>Latest official release</dt>
-                <dd><a href="@upstream.Page" target="_blank" rel="noopener noreferrer">@upstream.Version</a>
-                    @if (upstream.Published is { } published) { <small>@published.ToLocalTime().ToString("g")</small> }</dd>
-                <dt>Release check</dt><dd>@UpstreamStatus(upstream)</dd>
-            }
-            <dt>Checked</dt><dd>@native.CheckedAt.ToLocalTime().ToString("g")</dd>
-        </dl>
-        @foreach (var warning in native.Warnings)
-        {
-            <p class="notice" role="status">@warning</p>
-        }
-        @if (Upstream is { } release)
-        {
-            <details>
-                <summary>Official release notes and assets</summary>
-                @if (!string.IsNullOrWhiteSpace(release.Notes)) { <pre class="console">@release.Notes</pre> }
-                <ul>
-                    @foreach (var asset in release.Assets)
-                    {
-                        <li><a href="@asset.Download" target="_blank" rel="noopener noreferrer">@asset.Name</a>
-                            · @($"{asset.Size / 1024d:0.0} KB")
-                            · @(asset.Sha256 is null ? "No GitHub SHA-256 digest" : "SHA-256 " + asset.Sha256[..16] + "…")</li>
-                    }
-                </ul>
-                <p class="notice">Automatic lifecycle actions are limited to reviewed stable releases whose official SHA-256 matches the manager's fingerprint. Inspect the upstream license and ownership-check implications before installing.</p>
-            </details>
-        }
-        <div class="notice">
-            <h3>Managed installation</h3>
-            <p>The manager can install, repair, update, roll back and uninstall an unmodified official release in this server directory. It refuses active servers, unsupported profiles, unknown layouts, and artifacts that do not match the reviewed SHA-256. It never changes BattlEye or Steam authentication.</p>
-            @if (Management.Managed is { } managed)
-            {
-                <p><strong>Manager-owned:</strong> @managed.Version · @managed.LastOperation · @managed.ChangedAt.ToLocalTime().ToString("g")</p>
-                @if (managed.PreviousBackupId is not null) { <p>The previous managed release is available for rollback.</p> }
-            }
-            else if (Native?.Condition == TekNativeCondition.Official)
-            {
-                <p>TEKWrapper is installed outside manager ownership. Its upstream metadata and diagnostics are available, but the manager will not overwrite or uninstall it.</p>
-            }
-            else if (Native is { Condition: TekNativeCondition.Modified or TekNativeCondition.Incomplete or TekNativeCondition.Unreadable })
-            {
-                <p>The native layout is not in a known safe state for automatic replacement. Restore or repair the files outside the manager first.</p>
-            }
-            @if (Management.PendingRecovery is { } pending)
-            {
-                <p class="notice">@pending</p>
-            }
-            <div class="actions">
-                @if (Management.PendingRecovery is null && Management.Managed is null &&
-                     Native is { Condition: TekNativeCondition.NotInstalled, LibraryPresent: true })
-                {
-                    <button class="primary" disabled="@Busy" @onclick="Install">Install TEKWrapper</button>
-                }
-                @if (Management.PendingRecovery is null && Management.Managed is not null)
-                {
-                    <button class="primary" disabled="@Busy" @onclick="Install">@InstallLabel()</button>
-                    @if (Management.Managed.PreviousBackupId is not null)
-                    {
-                        <button disabled="@Busy" @onclick="Rollback">Roll back TEKWrapper</button>
-                    }
-                    <button class="danger" disabled="@Busy" @onclick="Uninstall">Uninstall and restore original</button>
-                }
-                @if (Management.PendingRecovery is not null)
-                {
-                    <button class="primary" disabled="@Busy" @onclick="Recover">Recover interrupted operation</button>
-                }
-                @if (Busy) { <span role="status">@OperationMessage</span> }
-            </div>
-        </div>
+        <p>@NativeStatus(native)</p>
     }
+    @if (Management.Managed is { } managed)
+    {
+        <p>@PageText["Managed version"] <strong>@managed.Version</strong></p>
+    }
+    @if (Management.PendingRecovery is { } pending)
+    {
+        <p class="notice">@PageText[pending]</p>
+    }
+    @if (Busy && OperationMessage is not null) { <p role="status">@OperationMessage</p> }
+    @if (OperationResult is not null) { <p role="status">@OperationResult</p> }
     <div class="form-stack">
-        <label class="switch"><input type="checkbox" @bind="Enabled" /> Include the information URL when launching</label>
-        <label>External metadata URL<input type="url" @bind="ExternalUrl" maxlength="2048" /></label>
-        <label class="switch"><input type="checkbox" @bind="Publish" disabled="@(string.IsNullOrWhiteSpace(Options.PublicTekInformationBaseUrl))" /> Publish the documented metadata fields</label>
-        @if (Publish) { <a href="@($"/tek-information/{ProfileId:D}.json")" target="_blank" rel="noopener noreferrer">Open published JSON</a> }
+        <label class="switch"><input type="checkbox" @bind="Enabled" /> @PageText["Include the information URL when launching"]</label>
+        <label>@PageText["External metadata URL"]<input type="url" @bind="ExternalUrl" maxlength="2048" /></label>
+        <label class="switch"><input type="checkbox" @bind="Publish" disabled="@(string.IsNullOrWhiteSpace(Options.PublicTekInformationBaseUrl))" /> @PageText["Publish the documented metadata fields"]</label>
+        @if (Publish) { <a href="@($"/tek-information/{ProfileId:D}.json")" target="_blank" rel="noopener noreferrer">@PageText["Open published JSON"]</a> }
         @if (Sources.Count > 0)
         {
-            <label>Shared information profile<select @bind="SharedProfile">
-                <option value="">None</option>
+            <label>@PageText["Shared information profile"]<select @bind="SharedProfile">
+                <option value="">@PageText["None"]</option>
                 @foreach (var source in Sources) { <option value="@source.Id">@source.Name</option> }
             </select></label>
         }
         <details>
-            <summary>Visual editor</summary>
+            <summary>@PageText["Visual editor"]</summary>
             <div class="settings-grid">
                 @foreach (var key in TekMetadata.TextFields)
                 {
-                    <label>@key <input value="@Field(key)" @onchange="args => SetText(key, args.Value?.ToString())" />
-                        @if (key == "ServerName") { <small>Use an empty name to show the map name. Use Clear to omit the field.</small> }
-                        <button @onclick="() => SetText(key, null)">Clear</button>
+                    <label>@MetadataLabel(key) <input value="@Field(key)" @onchange="args => SetText(key, args.Value?.ToString())" />
+                        @if (key == "ServerName") { <small>@PageText["Use an empty name to show the map name. Use Clear to omit the field."]</small> }
+                        <button @onclick="() => SetText(key, null)">@PageText["Clear"]</button>
                     </label>
                 }
             </div>
             @foreach (var section in TekMetadata.Descriptions)
             {
-                <h3>@section</h3>
+                <h3>@MetadataLabel(section)</h3>
                 <div class="settings-grid">
                     @foreach (var key in TekMetadata.NumericFields)
                     {
-                        <label>@key <input type="number" min="0" step="@(key == "MaxDinoLvl" ? "1" : "any")"
+                        <label>@MetadataLabel(key) <input type="number" min="0" step="@(key == "MaxDinoLvl" ? "1" : "any")"
                                             value="@Field(key, section)" @onchange="args => SetDescription(section, key, args.Value?.ToString())" /></label>
                     }
-                    <label>Other<textarea rows="6" value="@Other(section)" @onchange="args => SetOther(section, args.Value?.ToString())"></textarea></label>
+                    <label>@PageText["Other"]<textarea rows="6" value="@Other(section)" @onchange="args => SetOther(section, args.Value?.ToString())"></textarea></label>
                 </div>
             }
         </details>
-        <label>Metadata JSON<textarea class="mono" rows="12" spellcheck="false" @bind="Draft" /></label>
-        <label>Import metadata JSON<InputFile OnChange="Import" accept=".json" /></label>
+        <label>@PageText["Metadata JSON"]<textarea class="mono" rows="12" spellcheck="false" @bind="Draft" /></label>
+        <label>@PageText["Import metadata JSON"]<InputFile OnChange="Import" accept=".json" /></label>
         <div class="actions">
-            <button @onclick="Validate">Validate and format</button>
-            <button @onclick="ClearDraft">Clear draft</button>
-            <button class="primary" disabled="@(!CanEdit)" @onclick="Save">Save metadata</button>
-            <a class="button" download="tek-information.json" href="@("data:application/json;charset=utf-8," + Uri.EscapeDataString(Draft))">Export draft</a>
+            <button @onclick="Validate">@PageText["Validate and format"]</button>
+            <button @onclick="ClearDraft">@PageText["Clear draft"]</button>
+            <button class="primary" disabled="@(!CanEdit)" @onclick="Save">@PageText["Save metadata"]</button>
+            <a class="button" download="tek-information.json" href="@("data:application/json;charset=utf-8," + Uri.EscapeDataString(Draft))">@PageText["Export draft"]</a>
         </div>
         @if (Message is not null) { <p role="status">@Message</p> }
     </div>
@@ -158,6 +113,7 @@
     private TekWrapperManagementStatus Management = new(null, 0);
     private bool Busy;
     private string? OperationMessage;
+    private string? OperationResult;
 
     protected override void OnInitialized()
     {
@@ -174,108 +130,123 @@
             Sources = Manager.Profiles().Where(item => item.Id != ProfileId && item.ClusterId == profile.ClusterId &&
                 item.TekInformation is { SharedProfileId: null }).ToArray();
         Management = TekInstaller.Status(ProfileId);
-        CheckLayout();
+        Guard(() => Native = Manager.InspectTekNative(ProfileId));
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender) await CheckUpstream(false);
+        if (firstRender && Management.Managed is not null) await LoadReleaseAsync();
     }
 
-    private void CheckLayout() => Guard(() => Native = Manager.InspectTekNative(ProfileId));
+    private string NativeStatus(TekNativeState native) => PageText[native.Condition switch
+    {
+        TekNativeCondition.Official when Management.Managed is not null => "TEKWrapper is installed.",
+        TekNativeCondition.Official => "TEKWrapper is installed outside the manager.",
+        TekNativeCondition.Modified => "The Steam libraries do not match a recognized TEKWrapper release.",
+        TekNativeCondition.Incomplete => "The Steam library layout is incomplete.",
+        TekNativeCondition.Unreadable => "The Steam libraries could not be read.",
+        TekNativeCondition.NotInstalled when native.LibraryPresent => "TEKWrapper is ready to install.",
+        TekNativeCondition.NotInstalled => "Install the ARK server files before installing TEKWrapper.",
+        _ => "TEKWrapper is unavailable for this server."
+    }];
+
+    private string MetadataLabel(string key) => PageText[key switch
+    {
+        "HosterName" => "Host name",
+        "ServerName" => "Server name",
+        "ClusterName" => "Cluster name",
+        "IconUrl" => "Icon URL",
+        "Discord" => "Discord invite",
+        "ServerDescription" => "Server description",
+        "ClusterDescription" => "Cluster description",
+        "MaxDinoLvl" => "Maximum wild dino level",
+        "Taming" => "Taming multiplier",
+        "Experience" => "Experience multiplier",
+        "Harvesting" => "Harvesting multiplier",
+        "Breeding" => "Breeding multiplier",
+        "Stacks" => "Stack size multiplier",
+        _ => key
+    }];
+
     private string InstallLabel()
     {
         if (Native?.OfficialVersion is not { } installed || Upstream is not { } release || installed == release.Version.ToString())
-            return "Repair TEKWrapper";
+            return PageText["Repair TEKWrapper"];
         return Version.TryParse(installed, out var current) && current < release.Version
-            ? $"Update TEKWrapper to {release.Version}" : "Repair TEKWrapper";
+            ? PageText.Format("Update TEKWrapper to {0}", release.Version) : PageText["Repair TEKWrapper"];
     }
     private async Task Install()
     {
-        if (Upstream is not { } release || Busy) return;
-        var confirm = $"Download and install the unmodified official TEKWrapper {release.Version} in this stopped server? The manager will back up the original Steam API files for uninstall.";
+        if (Busy || CheckingUpstream) return;
+        OperationResult = null;
+        if (Upstream is null) await LoadReleaseAsync();
+        if (Upstream is not { } release) return;
+        var confirm = PageText.Format("Install official TEKWrapper {0}? The server must be stopped. The manager will back up the original Steam API files.", release.Version);
         if (!await JS.InvokeAsync<bool>("confirm", confirm)) return;
         Busy = true;
-        OperationMessage = "Downloading, verifying and installing TEKWrapper…";
+        OperationMessage = PageText["Downloading, verifying and installing TEKWrapper…"];
         try
         {
             Management = await TekInstaller.InstallAsync(ProfileId, release.Version.ToString(), CancellationToken.None);
             Native = Manager.InspectTekNative(ProfileId);
-            Message = $"TEKWrapper {Management.Managed?.Version} installed and verified.";
+            OperationResult = PageText.Format("TEKWrapper {0} installed and verified.", Management.Managed?.Version);
         }
-        catch (Exception exception) { Message = ServerManager.Error(exception); }
-        finally { Busy = false; StateHasChanged(); }
+        catch (Exception exception) { OperationResult = PageText[ServerManager.Error(exception)]; }
+        finally { Busy = false; OperationMessage = null; StateHasChanged(); }
     }
     private async Task Rollback()
     {
         if (Busy || !await JS.InvokeAsync<bool>("confirm",
-                "Restore the previous manager-owned TEKWrapper release? The server must remain stopped.")) return;
+                PageText["Restore the previous manager-owned TEKWrapper release? The server must remain stopped."])) return;
         Busy = true;
         try
         {
             Management = TekInstaller.Rollback(ProfileId);
             Native = Manager.InspectTekNative(ProfileId);
-            Message = $"TEKWrapper rolled back to {Management.Managed?.Version}.";
+            OperationResult = PageText.Format("TEKWrapper rolled back to {0}.", Management.Managed?.Version);
         }
-        catch (Exception exception) { Message = ServerManager.Error(exception); }
+        catch (Exception exception) { OperationResult = PageText[ServerManager.Error(exception)]; }
         finally { Busy = false; StateHasChanged(); }
     }
     private async Task Uninstall()
     {
         if (Busy || !await JS.InvokeAsync<bool>("confirm",
-                "Remove the manager-owned TEKWrapper files and restore the original Steam API layout? Server data and configuration are not removed.")) return;
+                PageText["Remove the manager-owned TEKWrapper files and restore the original Steam API layout? Server data and configuration are not removed."])) return;
         Busy = true;
         try
         {
             Management = TekInstaller.Uninstall(ProfileId);
             Native = Manager.InspectTekNative(ProfileId);
-            Message = "TEKWrapper uninstalled and the original native layout restored.";
+            OperationResult = PageText["TEKWrapper uninstalled and the original native layout restored."];
         }
-        catch (Exception exception) { Message = ServerManager.Error(exception); }
+        catch (Exception exception) { OperationResult = PageText[ServerManager.Error(exception)]; }
         finally { Busy = false; StateHasChanged(); }
     }
     private async Task Recover()
     {
         if (Busy || !await JS.InvokeAsync<bool>("confirm",
-                "Restore the backup recorded by the interrupted TEKWrapper operation? The server must remain stopped.")) return;
+                PageText["Restore the backup recorded by the interrupted TEKWrapper operation? The server must remain stopped."])) return;
         Busy = true;
         try
         {
             Management = TekInstaller.Recover(ProfileId);
             Native = Manager.InspectTekNative(ProfileId);
-            Message = "Interrupted TEKWrapper operation recovered.";
+            OperationResult = PageText["Interrupted TEKWrapper operation recovered."];
         }
-        catch (Exception exception) { Message = ServerManager.Error(exception); }
+        catch (Exception exception) { OperationResult = PageText[ServerManager.Error(exception)]; }
         finally { Busy = false; StateHasChanged(); }
     }
-    private async Task CheckUpstream(bool force)
+    private async Task LoadReleaseAsync()
     {
-        if (CheckingUpstream) return;
         CheckingUpstream = true;
-        try { Upstream = await TekReleases.LatestAsync(CancellationToken.None, force); }
-        catch (Exception exception) { Message = ServerManager.Error(exception); }
+        StateHasChanged();
+        try { Upstream = await TekReleases.LatestAsync(CancellationToken.None); }
+        catch (Exception exception) { OperationResult = PageText[ServerManager.Error(exception)]; }
         finally { CheckingUpstream = false; StateHasChanged(); }
     }
-    private string UpstreamStatus(TekUpstreamRelease release)
-    {
-        if (!Version.TryParse(Native?.OfficialVersion, out var installed))
-            return "The installed native file is not a recognized official release.";
-        return installed == release.Version ? "The detected official version is current."
-            : installed < release.Version ? $"Official release {release.Version} is newer than detected {installed}."
-            : $"Detected official version {installed} is newer than the latest stable release.";
-    }
-    private static string NativeLabel(TekNativeCondition state) => state switch
-    {
-        TekNativeCondition.NotInstalled => "Normal Steam layout",
-        TekNativeCondition.Incomplete => "Incomplete external layout",
-        TekNativeCondition.Official => "Official upstream build detected",
-        TekNativeCondition.Modified => "Unrecognized native libraries",
-        TekNativeCondition.Unreadable => "Native files could not be read",
-        _ => "Unsupported profile"
-    };
     private void ClearDraft() { Draft = "{}"; Message = null; }
     private void SetOther(string section, string? value) => SetDescription(section, "Other", value);
-    private void Validate() => Guard(() => { Draft = TekMetadata.Parse(Draft).ToJsonString(Display); Message = "Metadata is valid."; });
+    private void Validate() => Guard(() => { Draft = TekMetadata.Parse(Draft).ToJsonString(Display); Message = PageText["Metadata is valid."]; });
     private void Save() => Guard(() =>
     {
         if (!CanEdit) return;
@@ -283,7 +254,7 @@
         var data = TekMetadata.Parse(Draft);
         Manager.Save(profile with { TekInformation = new(Enabled, ExternalUrl.Trim(), Publish, data.ToJsonString(Display),
             Guid.TryParse(SharedProfile, out var source) ? source : null) });
-        Message = "Metadata saved.";
+        Message = PageText["Metadata saved."];
     });
 
     private async Task Import(InputFileChangeEventArgs args)
@@ -293,9 +264,9 @@
             using var reader = new StreamReader(args.File.OpenReadStream(32768));
             var data = TekMetadata.Parse(await reader.ReadToEndAsync());
             Draft = data.ToJsonString(Display);
-            Message = "Metadata imported into the draft.";
+            Message = PageText["Metadata imported into the draft."];
         }
-        catch (Exception exception) { Message = ServerManager.Error(exception); }
+        catch (Exception exception) { Message = PageText[ServerManager.Error(exception)]; }
     }
 
     private JsonObject? Parsed()
@@ -332,6 +303,6 @@
     private void Guard(Action action)
     {
         try { action(); }
-        catch (Exception exception) { Message = ServerManager.Error(exception); }
+        catch (Exception exception) { Message = PageText[ServerManager.Error(exception)]; }
     }
 }

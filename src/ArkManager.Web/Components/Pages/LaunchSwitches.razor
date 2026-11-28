@@ -1,5 +1,11 @@
+@inject ServerManager Manager
+
 <details>
     <summary>@PageText["Launch switches"]</summary>
+    @if (TekWrapperInstalled)
+    {
+        <p class="notice">@PageText["BattlEye is disabled while TEKWrapper is installed."]</p>
+    }
     @foreach (var group in LaunchSettings.Switches.GroupBy(setting => setting.Group))
     {
         <div class="launch-group">
@@ -7,8 +13,9 @@
             <div class="settings-grid">
                 @foreach (var setting in group)
                 {
+                    var locked = TekWrapperInstalled && setting.Argument == LaunchSettings.DisableBattlEye;
                     <label class="switch" title="@setting.Argument">
-                        <input type="checkbox" checked="@IsEnabled(setting.Argument)"
+                        <input type="checkbox" checked="@(locked || IsEnabled(setting.Argument))" disabled="@locked"
                                @onchange="args => Set(setting.Argument, args.Value is true)" />
                         @PageText[setting.Label]
                     </label>
@@ -20,13 +27,20 @@
 
 @code {
     [Parameter, EditorRequired] public ServerProfile Profile { get; set; } = default!;
+    [Parameter] public bool ExistingProfile { get; set; }
 
     [Parameter] public EventCallback Changed { get; set; }
+
+    private bool TekWrapperInstalled;
+
+    protected override void OnInitialized() => TekWrapperInstalled = ExistingProfile &&
+        Manager.InspectTekNative(Profile.Id).Condition == TekNativeCondition.Official;
 
     private bool IsEnabled(string argument) => Profile.ExtraArguments().Contains(argument, StringComparer.OrdinalIgnoreCase);
 
     private async Task Set(string argument, bool enabled)
     {
+        if (TekWrapperInstalled && argument == LaunchSettings.DisableBattlEye) return;
         var arguments = Profile.ExtraArguments()
             .Where(current => !string.Equals(current, argument, StringComparison.OrdinalIgnoreCase)).ToList();
         if (enabled)

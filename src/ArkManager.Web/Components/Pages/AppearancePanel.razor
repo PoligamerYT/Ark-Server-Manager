@@ -1,0 +1,93 @@
+@inject Storage Storage
+
+<section class="panel appearance-panel" aria-labelledby="appearance-heading">
+    <div class="panel-heading"><h2 id="appearance-heading">@PageText["Appearance"]</h2></div>
+    <div class="theme-gallery">
+        @foreach (var theme in ThemeArtwork.Editions)
+        {
+            var active = Preferences?.Edition == theme.Id;
+            var thumbnail = ThemeArtwork.Url(Storage, theme.Id, "thumbnail") ?? ThemeArtwork.Url(Storage, theme.Id, "background");
+            var character = ThemeArtwork.CharacterUrl(Storage, theme.Id, preview: true);
+            <article class="theme-preview @(active ? "selected" : "")" data-preview="@theme.Id">
+                <div class="theme-preview-art" aria-hidden="true">
+                    @if (thumbnail is not null)
+                    {
+                        <img class="theme-preview-landscape" src="@thumbnail" alt="" loading="lazy" decoding="async" />
+                    }
+                    @if (character is not null)
+                    {
+                        <img class="theme-preview-character" src="@character" alt="" loading="lazy" decoding="async" />
+                    }
+                    @if (theme.Id == "default")
+                    {
+                        <span class="theme-preview-sidebar"></span>
+                        <span class="theme-preview-surface"></span>
+                    }
+                </div>
+                <div class="theme-preview-body">
+                    <h3>@PageText[theme.Name]</h3>
+                    <div class="theme-swatches" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                    <button disabled="@(Preferences is null || active)" @onclick="() => Apply(theme.Id)"
+                            aria-label="@(active ? PageText.Format("{0} is active", PageText[theme.Name]) : PageText.Format("Apply {0} theme", PageText[theme.Name]))">
+                        @PageText[active ? "Active theme" : "Apply"]
+                    </button>
+                </div>
+            </article>
+        }
+    </div>
+
+    @if (Preferences is { Edition: not "default" } settings)
+    {
+        <div class="theme-options">
+            <div class="theme-range">
+                <label for="theme-background">@PageText["Background opacity"]</label>
+                <output for="theme-background">@settings.Background%</output>
+                <input id="theme-background" type="range" min="0" max="100" value="@settings.Background"
+                       @onchange='args => SetNumber("background", args.Value)' />
+            </div>
+            <div class="theme-range">
+                <label for="theme-transparency">@PageText["Panel transparency"]</label>
+                <output for="theme-transparency">@settings.Transparency%</output>
+                <input id="theme-transparency" type="range" min="0" max="35" value="@settings.Transparency"
+                       @onchange='args => SetNumber("transparency", args.Value)' />
+            </div>
+            <div class="theme-range">
+                <label for="theme-dim">@PageText["Background dimming"]</label>
+                <output for="theme-dim">@settings.Dim%</output>
+                <input id="theme-dim" type="range" min="0" max="70" value="@settings.Dim"
+                       @onchange='args => SetNumber("dim", args.Value)' />
+            </div>
+            <label class="switch"><input type="checkbox" checked="@settings.Character" @onchange='args => Update("character", args.Value is true)' /> @PageText["Show character artwork"]</label>
+            <label class="switch"><input type="checkbox" checked="@settings.Animation" @onchange='args => Update("animation", args.Value is true)' /> @PageText["Animate decorative lighting"]</label>
+        </div>
+    }
+    <button disabled="@(Preferences is null)" @onclick="Reset">@PageText["Reset theme preferences"]</button>
+</section>
+
+@code {
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+    private ThemePreferences? Preferences;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await Refresh();
+    }
+
+    public async Task Refresh()
+    {
+        Preferences = await JS.InvokeAsync<ThemePreferences>("arkTheme.get");
+        StateHasChanged();
+    }
+
+    private async Task Apply(string id) => Preferences = await JS.InvokeAsync<ThemePreferences>("arkTheme.select", id);
+    private async Task Reset() => Preferences = await JS.InvokeAsync<ThemePreferences>("arkTheme.reset");
+    private async Task Update(string key, object value) => Preferences = await JS.InvokeAsync<ThemePreferences>("arkTheme.update", key, value);
+    private async Task SetNumber(string key, object? value)
+    {
+        if (int.TryParse(value?.ToString(), out var number))
+            await Update(key, number);
+    }
+
+    private sealed record ThemePreferences(string Edition, int Background, int Transparency, int Dim, bool Character, bool Animation);
+}

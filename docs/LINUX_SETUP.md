@@ -4,6 +4,13 @@ Use the Linux x86-64 release on Ubuntu or Debian with an unprivileged service ac
 
 ## First run
 
+On x86-64 Ubuntu or Debian, install the 32-bit loader and GCC runtime before using the bundled SteamCMD launcher. If `steamcmd.sh` reports `cannot execute: required file not found` for `linux32/steamcmd` even though the binary exists, check that `/lib/ld-linux.so.2` is present on the same host or container as the manager.
+
+```bash
+sudo apt update
+sudo apt install libc6-i386 lib32gcc-s1
+```
+
 Extract the release into a service-owned directory with execute rights on `ArkManager.Web`. Give the service user a writable data directory. In an interactive shell run under that user, read a private administrator password for the first start.
 
 ```bash

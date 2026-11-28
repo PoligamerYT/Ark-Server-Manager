@@ -17,7 +17,7 @@ public sealed partial class SteamInstaller(IArkPlatform platform, SteamTools too
 
     private async Task RunCoreAsync(string root, string branch, bool validate, Action<string, int?> report, CancellationToken token, string appId)
     {
-        var executable = tools.Resolve();
+        var executable = tools.ResolveForExecution();
         Directory.CreateDirectory(root);
         var info = ArkPlatform.Command(executable);
         info.RedirectStandardError = true;
@@ -74,7 +74,7 @@ public sealed partial class SteamInstaller(IArkPlatform platform, SteamTools too
         await tools.Gate.WaitAsync(token);
         try
         {
-            var info = ArkPlatform.Command(tools.Resolve());
+            var info = ArkPlatform.Command(tools.ResolveForExecution());
             info.RedirectStandardError = true;
             info.RedirectStandardOutput = true;
             foreach (var argument in new[] { "+login", "anonymous", "+app_info_update", "1", "+app_info_print", dedicatedApp.ToString(CultureInfo.InvariantCulture), "+quit" })

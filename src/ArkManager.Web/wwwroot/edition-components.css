@@ -1,0 +1,321 @@
+/* Mechanics and spacing come from app.css. The editions supply surface, edge and state treatments. */
+:root[data-edition="tanya"], [data-preview="tanya"] {
+    --edition-heading-font: Bahnschrift, "Arial Narrow", system-ui, sans-serif;
+    --edition-control-shape: .125rem;
+    --edition-status-shape: .125rem;
+    --edition-dot-shape: 0;
+    --edition-control-secondary: linear-gradient(180deg, #454737, #2b3024);
+    --edition-control-primary: linear-gradient(180deg, #f1d18d, #c7a058);
+    --edition-button-rim: inset 0 1px #f1d18d4d, inset 0 -2px #0c110c6e;
+    --edition-header-fill: repeating-linear-gradient(90deg, #e6ca8f14 0 1px, transparent 1px 1.25rem),
+        linear-gradient(90deg, #c7ab6125, transparent 82%);
+    --edition-header-edge: linear-gradient(90deg, #dbb976, #746342 35%, transparent 95%);
+    --edition-rail-ink: #e5c487;
+    --edition-table-fill: linear-gradient(180deg, #414331, #2c3025);
+    --edition-progress-fill: repeating-linear-gradient(115deg, #ebc777 0 9px, #b9904c 9px 13px);
+    --edition-badge-fill: #2d3022;
+    --edition-form-shape: .16rem;
+    --edition-panel-edge: inset 0 2px #d9bb77bc, inset 0 0 0 3px #a38e5633;
+    --edition-preview-frame: 0 1px 0 #ddbd7280, 0 0 0 2px #7463373b;
+}
+
+:root[data-edition="cc"], [data-preview="cc"] {
+    --edition-heading-font: Georgia, "Times New Roman", serif;
+    --edition-control-shape: .9rem .3rem;
+    --edition-status-shape: 1rem .35rem;
+    --edition-dot-shape: 15%;
+    --edition-control-secondary: linear-gradient(155deg, #295341, #112b21 70%);
+    --edition-control-primary: linear-gradient(115deg, #edd296, #bda15f 95%);
+    --edition-button-rim: inset 0 0 0 2px #af965333, inset 0 1px #f0d69e66;
+    --edition-header-fill: linear-gradient(110deg, #3a77572d, transparent 80%);
+    --edition-header-edge: linear-gradient(90deg, transparent, #bca373 24% 54%, #335f48 79%, transparent);
+    --edition-rail-ink: #9bd7aa;
+    --edition-table-fill: linear-gradient(100deg, #204d39, #192c22 85%);
+    --edition-progress-fill: linear-gradient(90deg, #59866b, #a9d4a6 73%, #ebd09a);
+    --edition-badge-fill: #182e24;
+    --edition-form-shape: .65rem .2rem;
+    --edition-panel-edge: inset 0 0 0 3px #cfb6812a, inset 0 1px #e9cb8e88;
+    --edition-preview-frame: 0 0 0 3px #e9cb8e33;
+}
+
+:root[data-edition="zero-two"], [data-preview="zero-two"] {
+    --edition-heading-font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    --edition-control-shape: .16rem .72rem .16rem .72rem;
+    --edition-status-shape: .1rem .55rem;
+    --edition-dot-shape: .05rem;
+    --edition-control-secondary: linear-gradient(145deg, #674057, #322541 62%);
+    --edition-control-primary: linear-gradient(115deg, #ffc4da, #ed7a9e 80%, #d75e83);
+    --edition-button-rim: inset 0 1px #ffd0e2b5, inset 0 -2px #b95f8c79;
+    --edition-header-fill: repeating-linear-gradient(136deg, #ffb3cc17 0 1px, transparent 1px 1.25rem),
+        linear-gradient(90deg, #a54b743a, transparent 83%);
+    --edition-header-edge: linear-gradient(90deg, #fe9aba 0 14%, #af4e78 14% 48%, transparent 85%);
+    --edition-rail-ink: #ffacc5;
+    --edition-table-fill: linear-gradient(90deg, #4c2c4c, #2a2443);
+    --edition-progress-fill: repeating-linear-gradient(130deg, #f987b4 0 11px, #af4e7e 11px 15px);
+    --edition-badge-fill: #352640;
+    --edition-form-shape: .22rem .55rem;
+    --edition-panel-edge: inset 0 1px #ffacc588, inset -2px 0 #b4517a66;
+    --edition-preview-frame: 0 0 0 2px #ffacc545, 0 0 16px #a6597950;
+}
+
+:root[data-edition="kurei-kei"], [data-preview="kurei-kei"] {
+    --edition-heading-font: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --edition-control-shape: 1.4rem;
+    --edition-status-shape: 2rem;
+    --edition-dot-shape: 50%;
+    --edition-control-secondary: linear-gradient(180deg, #fbfeff, #d6edfc 58%, #c8e4f9);
+    --edition-control-primary: linear-gradient(180deg, #2479b1, #14598d 62%, #164f7d);
+    --edition-button-rim: inset 0 1px #fff, 0 2px 5px #437fa22e;
+    --edition-header-fill: linear-gradient(120deg, #fff9, #b7e1fd55 72%, #fff2);
+    --edition-header-edge: linear-gradient(90deg, #7fb6de, #cce8ff 50%, transparent);
+    --edition-rail-ink: #2b76a5;
+    --edition-table-fill: linear-gradient(180deg, #eff9ff, #d5ebfb);
+    --edition-progress-fill: linear-gradient(180deg, #87daf9, #3386be 55%, #2475ad);
+    --edition-badge-fill: linear-gradient(180deg, #f7fcff, #d2eafa);
+    --edition-form-shape: .7rem;
+    --edition-panel-edge: inset 0 2px #fff, inset 0 -1px #77abd033;
+    --edition-preview-frame: 0 0 0 3px #b7e2fa, 0 4px 10px #39769d29;
+}
+
+/* The selectors below do not apply to the Default edition. */
+:root[data-edition] {
+    scrollbar-color: var(--line-strong) var(--rail);
+}
+:root[data-edition] :is(h1, h2, .metric strong) {
+    font-family: var(--edition-heading-font);
+}
+:root[data-edition] :where(button:not(.text-button, .server-link, .import-link, .tabs button), a.button) {
+    border-radius: var(--edition-control-shape);
+    border-color: var(--line-strong);
+    background: var(--edition-control-secondary);
+    box-shadow: var(--edition-button-rim);
+}
+:root[data-edition] button.primary {
+    background: var(--edition-control-primary);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+}
+:root[data-edition] button.danger {
+    background: linear-gradient(165deg, color-mix(in srgb, var(--danger-bg), var(--surface-raised) 24%), var(--danger-bg));
+    border-color: color-mix(in srgb, var(--danger) 58%, var(--line));
+    color: var(--danger);
+}
+:root[data-edition] :is(button:not(:disabled, .text-button, .server-link, .import-link), a.button):hover {
+    border-color: var(--accent);
+}
+:root[data-edition] :is(.panel, .metric, .signin form) {
+    box-shadow: var(--edition-panel-edge), var(--shadow);
+}
+:root[data-edition] :is(.panel-heading, .metric, .server-link.selected, .tabs, .modal) {
+    position: relative;
+}
+:root[data-edition] .panel-heading {
+    background: var(--edition-header-fill) 0 0 / 100% 100% no-repeat;
+    border-radius: var(--edition-radius);
+}
+:root[data-edition] :is(.panel-heading, .tabs)::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    inset-inline: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--edition-header-edge);
+}
+:root[data-edition] :is(.sidebar, .topbar) {
+    border-color: var(--line-strong);
+}
+:root[data-edition] .server-link.selected::before {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    background: var(--edition-rail-ink);
+}
+:root[data-edition] :is(.server-icon, .brand-mark, .section-picker, details) {
+    border-radius: var(--edition-form-shape);
+}
+:root[data-edition] :is(.badge, .profile-title .badge) {
+    border-radius: var(--edition-status-shape);
+    background: var(--edition-badge-fill);
+    box-shadow: var(--edition-button-rim);
+}
+:root[data-edition] .dot { border-radius: var(--edition-dot-shape); }
+:root[data-edition] :is(input:not([type=checkbox]), textarea, select) { border-radius: var(--edition-form-shape); }
+:root[data-edition] :is(input, textarea, select):focus-visible {
+    outline-offset: 2px;
+    outline-color: var(--edition-rail-ink);
+}
+:root[data-edition] :is(th, details[open] > summary) {
+    background: var(--edition-table-fill);
+    color: var(--text);
+}
+:root[data-edition] .panel-footer { border-color: var(--line-strong); }
+:root[data-edition] .modal { border-color: var(--edition-rail-ink); }
+:root[data-edition] progress {
+    appearance: none;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--edition-form-shape);
+    background: var(--field);
+    overflow: hidden;
+}
+:root[data-edition] progress::-webkit-progress-bar { background: var(--field); }
+:root[data-edition] progress::-webkit-progress-value { background: var(--edition-progress-fill); }
+:root[data-edition] progress::-moz-progress-bar { background: var(--edition-progress-fill); }
+:root[data-edition] .theme-preview[data-preview]:not([data-preview="default"]) button {
+    color: var(--edition-text);
+}
+.theme-preview[data-preview]:not([data-preview="default"]) .theme-preview-art { box-shadow: var(--edition-preview-frame); }
+.theme-preview[data-preview]:not([data-preview="default"]).selected {
+    outline-color: var(--edition-border);
+    box-shadow: var(--edition-preview-frame);
+}
+
+/* Imperial command board: flat tabs, square markers and ruled card edges. */
+:root[data-edition="tanya"] :is(.rail-title, .metric > span, th) {
+    letter-spacing: .07em;
+    text-transform: uppercase;
+}
+:root[data-edition="tanya"] .sidebar {
+    background-image: repeating-linear-gradient(0deg, #b6a46710 0 1px, transparent 1px 1.4rem);
+}
+:root[data-edition="tanya"] .tabs button.active {
+    border-radius: .1rem;
+    background: linear-gradient(180deg, #4d463266, #4d4632b3);
+    box-shadow: inset 0 -2px #ebc777;
+}
+:root[data-edition="tanya"] .server-link.selected::before {
+    inset: .45rem auto .45rem .1rem;
+    width: 3px;
+}
+:root[data-edition="tanya"] .metric::after {
+    content: "";
+    position: absolute;
+    top: .48rem;
+    right: .48rem;
+    width: 1rem;
+    height: .45rem;
+    border-top: 2px solid #e3c58491;
+    border-right: 2px solid #e3c58491;
+    pointer-events: none;
+}
+
+/* Geass salon: softened paired corners, tiny diamond marks and checkerboard rail. */
+:root[data-edition="cc"] .sidebar {
+    background-image: conic-gradient(#c4ad7710 25%, transparent 0 50%, #c4ad7710 0 75%, transparent 0);
+    background-size: 2rem 2rem;
+}
+:root[data-edition="cc"] :is(.tabs button, .server-link) { border-radius: 1rem .3rem; }
+:root[data-edition="cc"] .tabs button.active {
+    border-color: #bca373;
+    background: linear-gradient(120deg, #2e5f45, #18372b);
+    box-shadow: inset 0 0 0 2px #dbc07d23;
+}
+:root[data-edition="cc"] .server-link.selected::before {
+    inset: .5rem .5rem auto auto;
+    width: .38rem;
+    height: .38rem;
+    transform: rotate(45deg);
+}
+:root[data-edition="cc"] .dot { transform: rotate(45deg) scale(.84); }
+:root[data-edition="cc"] .metric::after {
+    content: "";
+    position: absolute;
+    inset: auto 12% .4rem;
+    height: 1px;
+    background: var(--edition-header-edge);
+    pointer-events: none;
+}
+
+/* FRANXX flight system: chamfers, offset rails and segmented activity indicators. */
+:root[data-edition="zero-two"] :is(button:not(.text-button, .server-link, .import-link, .tabs button), a.button) {
+    position: relative;
+}
+:root[data-edition="zero-two"] :is(button:not(.text-button, .server-link, .import-link, .tabs button), a.button)::after {
+    content: "";
+    position: absolute;
+    inset: 2px 3px auto auto;
+    width: .8rem;
+    height: .32rem;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 74% 100%);
+    background: color-mix(in srgb, currentColor 58%, transparent);
+    pointer-events: none;
+}
+:root[data-edition="zero-two"] .sidebar {
+    background-image: repeating-linear-gradient(132deg, #ffacc512 0 1px, transparent 1px 2.9rem);
+}
+:root[data-edition="zero-two"] .tabs button.active {
+    border-radius: .15rem .75rem .15rem .75rem;
+    border-color: #f6a3c2;
+    background: linear-gradient(125deg, #a044697d, #463254);
+    box-shadow: inset 0 -3px #ee8bb4;
+}
+:root[data-edition="zero-two"] .server-link.selected::before {
+    inset: auto .4rem .3rem 38%;
+    height: 2px;
+    background: repeating-linear-gradient(90deg, #f3a4c0 0 .6rem, transparent .6rem .84rem);
+}
+:root[data-edition="zero-two"] .dot { transform: skewX(-18deg); }
+:root[data-edition="zero-two"] .metric::after {
+    content: "";
+    position: absolute;
+    inset: .4rem .4rem auto auto;
+    width: 1.8rem;
+    height: .35rem;
+    background: repeating-linear-gradient(125deg, #f3a4c0b0 0 3px, transparent 3px 6px);
+    pointer-events: none;
+}
+
+/* Crystal blue: glass control caps, capsules and bright desktop-software highlights. */
+:root[data-edition="kurei-kei"] .sidebar {
+    background-image: radial-gradient(ellipse at 100% 0, #fff, transparent 48%),
+        linear-gradient(135deg, #f2faff8c, #c6e9fc80);
+}
+:root[data-edition="kurei-kei"] :is(.tabs button, .server-link, .section-picker) { border-radius: 1.5rem; }
+:root[data-edition="kurei-kei"] .tabs button.active {
+    border-color: #83b8dc;
+    background: linear-gradient(180deg, #fbfeff, #c1e1fb);
+    box-shadow: inset 0 1px #fff, 0 2px 4px #3d82af2c;
+}
+:root[data-edition="kurei-kei"] .server-link.selected::before {
+    inset: .3rem .8rem auto;
+    height: 2px;
+    border-radius: 50%;
+    background: #ffffffd6;
+}
+:root[data-edition="kurei-kei"] .dot {
+    background-image: radial-gradient(circle at 33% 28%, #fff7 0 17%, transparent 55%);
+    box-shadow: 0 1px 0 #fff9;
+}
+:root[data-edition="kurei-kei"] .metric::after {
+    content: "";
+    position: absolute;
+    inset: .36rem .85rem auto;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, white 17% 58%, transparent);
+    pointer-events: none;
+}
+
+:root[data-edition="tanya"] :is(button:not(:disabled, .text-button), a.button):hover {
+    box-shadow: inset 0 0 0 1px #e2b9648c;
+}
+:root[data-edition="cc"] :is(button:not(:disabled, .text-button), a.button):hover {
+    box-shadow: inset 0 0 0 2px #f0d69e4f, 0 0 12px #c9ac6640;
+}
+:root[data-edition="zero-two"] :is(button:not(:disabled, .text-button), a.button):hover {
+    box-shadow: inset 0 2px #ff8abf, 0 0 0 2px #ff77b441;
+}
+:root[data-edition="kurei-kei"] :is(button:not(:disabled, .text-button), a.button):hover {
+    box-shadow: inset 0 1px #fff, 0 3px 8px #418eb25e;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    :root[data-edition] :is(button, a.button, .section-picker) {
+        transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+    }
+    :root[data-edition="tanya"] :is(button, a.button) { transition-duration: 110ms; }
+    :root[data-edition="cc"] :is(button, a.button) { transition-duration: 230ms; }
+    :root[data-edition="zero-two"] :is(button, a.button) { transition-duration: 95ms; }
+}
+@media (forced-colors: active) {
+    .edition-scene { display: none !important; }
+}

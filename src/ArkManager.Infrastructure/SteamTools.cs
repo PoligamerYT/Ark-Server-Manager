@@ -24,16 +24,40 @@ public sealed class SteamTools(ManagerOptions options, IArkPlatform platform, St
         catch (ManagerException) { return null; }
     }
 
+    internal string ResolveForExecution()
+    {
+        var executable = Resolve();
+        if (OperatingSystem.IsLinux() && executable == BundledExecutable)
+        {
+            var binary = Path.Combine(DirectoryPath, "linux32", "steamcmd");
+            if (!File.Exists(binary))
+                throw new ManagerException($"The bundled SteamCMD binary is missing at {binary}. Restore the bundle or configure an existing SteamCMD installation in Manager settings.");
+            CheckLinuxRuntime();
+        }
+        return executable;
+    }
+
+    private static void CheckLinuxRuntime()
+    {
+        if (!File.Exists("/lib/ld-linux.so.2"))
+            throw new ManagerException("The bundled SteamCMD requires the 32-bit x86 Linux loader (/lib/ld-linux.so.2). On x86-64 Debian or Ubuntu, install it on the manager host with: sudo apt install libc6-i386 lib32gcc-s1. Then retry the operation.");
+    }
+
     public async Task SetupAsync(CancellationToken token)
     {
         await Gate.WaitAsync(token);
         try
         {
             if (Detected() is not null)
+            {
+                ResolveForExecution();
                 return;
+            }
             if (!string.IsNullOrWhiteSpace(options.SteamCmd))
                 throw new ManagerException("Correct the configured SteamCMD path before installing SteamCMD.");
             var windows = OperatingSystem.IsWindows();
+            if (OperatingSystem.IsLinux())
+                CheckLinuxRuntime();
             var url = windows
                 ? "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip"
                 : "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz";

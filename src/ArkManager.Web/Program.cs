@@ -373,6 +373,7 @@ api.MapPost("/profiles/{id:guid}/cancel-operation", (Guid id, ServerManager mana
 api.MapPost("/profiles/{id:guid}/console", (Guid id, ConsoleRequest body, ServerManager manager, CancellationToken token) =>
     manager.ConsoleAsync(id, body.Command, token));
 
+app.MapGet("/theme-art/{edition}/{asset}", ThemeArtwork.Serve).AllowAnonymous();
 app.MapStaticAssets().AllowAnonymous();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().RequireAuthorization();
 app.Run();

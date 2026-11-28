@@ -50,6 +50,19 @@ try {
     await page.getByRole("button", { name: "Save profile" }).click();
     await page.getByRole("heading", { name: fixture }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Start server" }).isDisabled(), true);
+    const serverNavigation = page.getByRole("navigation", { name: "Server sections" });
+    const sectionPicker = serverNavigation.getByRole("combobox", { name: "More sections" });
+    assert.equal(await sectionPicker.inputValue(), "");
+    assert.deepEqual(await sectionPicker.locator("optgroup").evaluateAll(groups =>
+        groups.map(group => [group.label, Array.from(group.children, option => option.value)])), [
+        ["Server tools", ["Backups", "Scheduler", "Players and tribes", "Game data", "TEKWrapper"]],
+        ["Monitoring", ["Activity", "Metrics"]]
+    ]);
+    for (const width of [900, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.ok(await serverNavigation.evaluate(nav => nav.scrollWidth <= nav.clientWidth));
+    }
+    await page.setViewportSize({ width: 1440, height: 1080 });
     if (process.env.ARK_TEST_PUBLIC_DIRECTORY === "1") {
         await page.getByRole("button", { name: "Check public listing" }).click();
         await page.getByText("Steam has no ARK listing for this address and query port.").waitFor();
@@ -58,6 +71,13 @@ try {
         await page.screenshot({ path: process.env.ARK_TEST_SCREENSHOT, fullPage: true });
 
     await page.getByRole("button", { name: "Configuration", exact: true }).click();
+    const serverName = page.locator('input[name="ark-config-SessionSettings-SessionName"]');
+    await serverName.waitFor();
+    assert.equal(await serverName.getAttribute("autocomplete"), "off");
+    for (const setting of ["ServerPassword", "ServerAdminPassword", "SpectatorPassword"]) {
+        const passwordField = page.locator('input[name="ark-config-ServerSettings-' + setting + '"]');
+        assert.equal(await passwordField.getAttribute("autocomplete"), "section-arkconfig new-password");
+    }
     await page.getByLabel("Raw editor").check();
     const originalIni = "; keep this comment\n[ServerSettings]\nUnknownFixtureSetting=kept\n";
     await page.getByLabel("INI contents").fill(originalIni);
@@ -166,7 +186,7 @@ try {
         await page.getByText(/ItemClassString="PrimalItemResource_Stone_C".*MaxItemQuantity=1234/).waitFor();
     }
 
-    await page.getByRole("button", { name: "Players and tribes", exact: true }).click();
+    await sectionPicker.selectOption("Players and tribes");
     await page.getByRole("heading", { name: "Saved players and tribes" }).waitFor();
     await page.getByRole("heading", { name: "Tribes", exact: true }).waitFor();
     await page.getByLabel("Steam account IDs").fill("76561198000000001");
@@ -187,7 +207,7 @@ try {
     assert.equal(await page.getByLabel("Steam account IDs").inputValue(), "");
     await page.getByLabel("Access list", { exact: true }).selectOption("administrators");
     await page.waitForFunction(() => Array.from(document.querySelectorAll("textarea")).some(editor => editor.value.includes("76561198000000001") && editor.value.includes("76561198000000009")));
-    await page.getByRole("button", { name: "Metrics", exact: true }).click();
+    await sectionPicker.selectOption("Metrics");
     await page.getByText("Readings appear after the game process has been sampled.").waitFor();
 
     await page.getByRole("button", { name: "Mods", exact: true }).click();
@@ -218,7 +238,7 @@ try {
     await page.getByText("Mod load order saved.").waitFor();
     assert.equal(await page.getByRole("row").count(), 3);
 
-    await page.getByRole("button", { name: "Backups", exact: true }).click();
+    await sectionPicker.selectOption("Backups");
     await page.getByRole("button", { name: "Create backup" }).click();
     await page.getByRole("button", { name: "Restore all", exact: true }).waitFor();
     await page.getByRole("button", { name: "Restore world", exact: true }).waitFor();
@@ -226,7 +246,7 @@ try {
     await page.getByRole("alertdialog").getByRole("button", { name: "Confirm", exact: true }).click();
     await page.getByText("No backups for this profile.").waitFor();
     if (process.env.ARK_TEST_GAME_DATA === "1") {
-        await page.getByRole("button", { name: "Game data", exact: true }).click();
+        await sectionPicker.selectOption("Game data");
         await page.getByRole("searchbox", { name: "Search" }).fill("PrimalItemResource_Stone_C");
         await page.getByText("PrimalItemResource_Stone_C", { exact: true }).waitFor();
         await page.locator("summary").filter({ hasText: "Manage catalog files" }).click();
@@ -243,7 +263,7 @@ try {
         await page.getByText("No matching game data.").waitFor();
     }
 
-    await page.getByRole("button", { name: "Scheduler", exact: true }).click();
+    await sectionPicker.selectOption("Scheduler");
     await page.getByRole("button", { name: "Add schedule" }).click();
     await page.getByText("Schedule saved.").waitFor();
     await page.getByRole("button", { name: "Pause", exact: true }).click();
@@ -285,27 +305,49 @@ try {
     assert.equal(support.status(), 200);
     assert.equal(support.headers()["content-type"], "application/zip");
     assert.ok((await support.body()).includes(Buffer.from("diagnostics.json")));
-    await page.getByRole("button", { name: "TEKWrapper", exact: true }).click();
-    await page.getByRole("button", { name: "Check upstream release", exact: true }).click();
-    await page.getByText("Latest official release", { exact: true }).waitFor();
-    await page.getByRole("link", { name: "1.1.1.0", exact: true }).waitFor();
+    const primary = process.platform === "win32"
+        ? join(saved.directory, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64", "steam_api64.dll")
+        : join(saved.directory, "ShooterGame", "Binaries", "Linux", "libsteam_api.so");
+    const stock = Buffer.from("disposable stock Steam API fixture");
     if (process.env.ARK_TEST_TEK_INSTALL === "1") {
-        const primary = process.platform === "win32"
-            ? join(saved.directory, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64", "steam_api64.dll")
-            : join(saved.directory, "ShooterGame", "Binaries", "Linux", "libsteam_api.so");
-        const stock = Buffer.from("disposable stock Steam API fixture");
         await mkdir(join(primary, ".."), { recursive: true });
         await writeFile(primary, stock);
-        await page.getByRole("button", { name: "Check native layout", exact: true }).click();
+    }
+    await sectionPicker.selectOption("TEKWrapper");
+    const tekHeading = page.locator(".panel-heading").filter({ has: page.getByRole("heading", { name: "TEKWrapper", exact: true }) });
+    await tekHeading.waitFor();
+    const tekInstall = tekHeading.getByRole("button", { name: "Install TEKWrapper", exact: true });
+    await tekInstall.waitFor();
+    assert.equal(await tekInstall.isDisabled(), process.env.ARK_TEST_TEK_INSTALL !== "1");
+    assert.equal(await page.getByRole("button", { name: "Check native layout", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Check upstream release", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("link", { name: "Upstream releases", exact: true }).count(), 0);
+    if (process.env.ARK_TEST_TEK_INSTALL === "1") {
         page.once("dialog", dialog => dialog.accept());
-        await page.getByRole("button", { name: "Install TEKWrapper", exact: true }).click();
+        await tekInstall.click();
         await page.getByText(/installed and verified/).waitFor({ timeout: 120_000 });
         const managed = await (await authenticated.get(profileUrl + "/tek-information")).json();
         assert.equal(managed.management.managed.version, "1.1.1.0");
         assert.equal(managed.native.condition, "Official");
+        const launchWithTek = await (await authenticated.get(profileUrl + "/launch")).json();
+        assert.equal(launchWithTek.arguments.filter(argument => argument === "-NoBattlEye").length, 1);
+        await page.getByRole("button", { name: "Administration", exact: true }).click();
+        await page.getByText("Launch switches", { exact: true }).click();
+        const battleEye = page.getByRole("checkbox", { name: "Disable BattlEye", exact: true });
+        assert.ok(await battleEye.isChecked());
+        assert.ok(await battleEye.isDisabled());
+        await sectionPicker.selectOption("TEKWrapper");
         page.once("dialog", dialog => dialog.accept());
-        await page.getByRole("button", { name: "Uninstall and restore original", exact: true }).click();
+        await tekHeading.getByRole("button", { name: "Repair TEKWrapper", exact: true }).waitFor();
+        await tekHeading.getByRole("button", { name: "Uninstall and restore original", exact: true }).click();
         await page.getByText("TEKWrapper uninstalled and the original native layout restored.").waitFor();
+        const launchWithoutTek = await (await authenticated.get(profileUrl + "/launch")).json();
+        assert.ok(!launchWithoutTek.arguments.includes("-NoBattlEye"));
+        await page.getByRole("button", { name: "Administration", exact: true }).click();
+        await page.getByText("Launch switches", { exact: true }).click();
+        assert.ok(!await battleEye.isChecked());
+        assert.ok(await battleEye.isEnabled());
+        await sectionPicker.selectOption("TEKWrapper");
         assert.equal(createHash("sha256").update(await readFile(primary)).digest("hex"),
             createHash("sha256").update(stock).digest("hex"));
     }
@@ -486,7 +528,7 @@ try {
         const playerId = "76561198000001234";
         const playerSave = Buffer.from("Disposable player fixture");
         await writeFile(join(saveDirectory, playerId + ".arkprofile"), playerSave);
-        await page.getByRole("button", { name: "Players and tribes", exact: true }).click();
+        await sectionPicker.selectOption("Players and tribes");
         await page.getByRole("button", { name: "View player " + playerId }).click();
         const download = page.getByRole("link", { name: "Download player save" });
         const path = await download.getAttribute("href");
@@ -502,6 +544,81 @@ try {
     if (process.env.ARK_TEST_MOBILE_SCREENSHOT)
         await page.screenshot({ path: process.env.ARK_TEST_MOBILE_SCREENSHOT, fullPage: true });
     await page.getByRole("button", { name: "Manager settings", exact: true }).click();
+    const appearance = page.getByRole("region", { name: "Appearance" });
+    await appearance.getByRole("button", { name: "Default is active" }).waitFor();
+    assert.equal(await appearance.locator(".theme-preview").count(), 5);
+    const themePageTime = await page.evaluate(() => performance.timeOrigin);
+    const measurePanels = () => page.locator(".main > .content").evaluate(content => ({
+        content: content.getBoundingClientRect().width,
+        panel: content.querySelector(".appearance-panel").getBoundingClientRect().width
+    }));
+    const panelWidths = new Map();
+    const editionControls = new Set();
+    for (const width of [390, 900, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 1000 });
+        panelWidths.set(width, await measurePanels());
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [edition, name] of [["tanya", "Tanya Degurechaff"], ["cc", "C.C."], ["zero-two", "Zero Two"], ["kurei-kei", "Kurei Kei"]]) {
+        await appearance.getByRole("button", { name: "Apply " + name + " theme", exact: true }).click();
+        await appearance.getByRole("button", { name: name + " is active", exact: true }).waitFor();
+        await page.locator('html[data-edition="' + edition + '"]').waitFor({ state: "attached" });
+        assert.ok(await page.locator('[data-scene="' + edition + '"]').isVisible());
+        assert.equal(await page.locator('[data-scene="' + edition + '"]').evaluate(scene => getComputedStyle(scene).pointerEvents), "none");
+        editionControls.add(await appearance.getByRole("button", { name: "Reset theme preferences" }).evaluate(button => {
+            const style = getComputedStyle(button);
+            return [style.borderRadius, style.backgroundImage].join("|");
+        }));
+        assert.ok(await appearance.locator('.theme-preview[data-preview]:not([data-preview="default"]) button').evaluateAll(buttons =>
+            buttons.every(button => {
+                const style = getComputedStyle(button);
+                const color = new Option().style;
+                color.color = style.getPropertyValue("--edition-text").trim();
+                return style.color === color.color;
+            })));
+        const art = await api.get("/themes/" + edition + "/character.webp");
+        assert.equal(art.status(), 200);
+        assert.equal(art.headers()["content-type"], "image/webp");
+        assert.equal(await page.evaluate(() => performance.timeOrigin), themePageTime);
+        for (const [width, baseline] of panelWidths) {
+            await page.setViewportSize({ width, height: 1000 });
+            assert.deepEqual(await measurePanels(), baseline, edition + " changed panel width at " + width);
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        }
+        if (process.env.ARK_TEST_THEME_SCREENSHOTS) {
+            await page.setViewportSize({ width: 1440, height: 1050 });
+            await appearance.screenshot({ path: join(process.env.ARK_TEST_THEME_SCREENSHOTS, edition + ".png") });
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await page.screenshot({ path: join(process.env.ARK_TEST_THEME_SCREENSHOTS, edition + "-desktop.png") });
+        }
+        await page.setViewportSize({ width: 390, height: 844 });
+    }
+    assert.equal(editionControls.size, 4);
+    await appearance.getByRole("slider", { name: /Panel transparency/ }).fill("25");
+    await appearance.getByRole("slider", { name: /Background opacity/ }).fill("60");
+    await appearance.getByRole("slider", { name: /Background dimming/ }).fill("40");
+    await appearance.getByRole("checkbox", { name: "Show character artwork" }).uncheck();
+    await appearance.getByRole("checkbox", { name: "Animate decorative lighting" }).check();
+    await page.locator("html[data-character=false][data-edition-motion=true]").waitFor({ state: "attached" });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await page.locator('[data-scene="kurei-kei"]').evaluate(scene => getComputedStyle(scene, "::after").animationName), "none");
+    await page.reload();
+    await page.locator('[data-ready="true"]').waitFor();
+    await page.locator("html[data-edition=kurei-kei][data-character=false][data-edition-motion=true]").waitFor({ state: "attached" });
+    const styles = await page.evaluate(() => ["--theme-panel-opacity", "--theme-background-opacity", "--theme-dim"]
+        .map(name => document.documentElement.style.getPropertyValue(name)));
+    assert.deepEqual(styles, ["75%", "0.6", "0.4"]);
+    await page.getByRole("button", { name: "Manager settings", exact: true }).click();
+    await appearance.getByRole("button", { name: "Apply Default theme", exact: true }).click();
+    await appearance.getByRole("button", { name: "Default is active" }).waitFor();
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+    assert.equal(await page.locator("html").getAttribute("data-edition"), null);
+    await appearance.getByRole("button", { name: "Reset theme preferences", exact: true }).click();
+    await page.locator("html[data-theme=dark]").waitFor({ state: "attached" });
+    await appearance.getByRole("button", { name: "Apply Zero Two theme", exact: true }).click();
+    await appearance.getByRole("checkbox", { name: "Show character artwork" }).waitFor();
+    assert.ok(await appearance.getByRole("checkbox", { name: "Show character artwork" }).isChecked());
+    assert.equal(await appearance.getByRole("slider", { name: /Panel transparency/ }).inputValue(), "14");
     await page.getByText("Import desktop manager preferences", { exact: true }).click();
     await page.getByLabel("Desktop manager preference file").setInputFiles({
         name: "user.config", mimeType: "text/xml", buffer: Buffer.from(
@@ -519,6 +636,7 @@ try {
     await page.getByRole("link", { name: "Download activity", exact: true }).waitFor();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByLabel("Administrator password").waitFor();
+    await page.locator("html[data-edition=zero-two]").waitFor({ state: "attached" });
     assert.deepEqual(browserErrors, []);
     await authenticated.dispose();
 
