@@ -12,7 +12,7 @@ The INI editor checks the file version observed at load time before writing. Sca
 
 ## Authorization
 
-The administrator password is hashed using ASP.NET Core Identity. Authenticated mutations require a CSRF token for HTTP APIs. The UI uses authenticated Blazor circuits, short periodic session checks and authenticated form posts. The service account owns configuration and game files. ASE stores game passwords in the game INIs. Restrict OS access to those files and the backup directory. Store certificates and host secret configuration outside the distribution.
+The administrator password is hashed using ASP.NET Core Identity. Authenticated mutations require a CSRF token for HTTP APIs. The UI uses authenticated Blazor circuits, short periodic session checks and authenticated form posts. Kestrel listens on all local interfaces by default. HTTP is accepted only from loopback, private, link-local, or carrier-grade NAT clients using a local host name or address. Public HTTP is rejected; HTTPS from other addresses requires the explicit `AllowRemote` setting. `AllowLocalNetwork=false` restores loopback-only access. The service account owns configuration and game files. ASE stores game passwords in the game INIs. Restrict OS access to those files and the backup directory. Store certificates and host secret configuration outside the distribution.
 
 ## HTTP API
 

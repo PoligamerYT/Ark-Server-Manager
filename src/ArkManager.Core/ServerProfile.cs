@@ -185,6 +185,7 @@ public sealed class ManagerOptions
     public ManagerPluginOptions[] Plugins { get; set; } = [];
     public string? PublicGameAddress { get; set; }
     public string? LinuxFirewallZone { get; set; }
+    public bool AllowLocalNetwork { get; set; } = true;
     public bool AllowRemote { get; set; }
 }
 

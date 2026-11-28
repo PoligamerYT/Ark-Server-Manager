@@ -12,7 +12,9 @@ $env:ARK_MANAGER_ADMIN_PASSWORD = Read-Host 'New administrator password' -MaskIn
 .\ArkManager.Web.exe
 ```
 
-Open [the local manager](http://127.0.0.1:5080). Use **Manager settings** to download SteamCMD or set `Manager__SteamCmd` to an existing installation. After the first start, the manager reads its password hash from the data directory. Remove the bootstrap password from the shell environment.
+Open [the local manager](http://127.0.0.1:5080), or use `http://<host-lan-address>:5080` from another device on the same Domain or Private network. The panel listens on all local interfaces and always requires authentication. Use **Manager settings** to download SteamCMD or set `Manager__SteamCmd` to an existing installation. After the first start, the manager reads its password hash from the data directory. Remove the bootstrap password from the shell environment.
+
+The native PowerShell installer prints the generated administrator password only in an interactive fresh-install terminal. Redirected output and CI runs withhold it.
 
 For an existing server use `Manager__ServerRoots__0` with the absolute parent directory of the installation. Multiple configured roots use indexes 0, 1 and so on. The account running the service must own or have write access to the data, server, backup, SteamCMD and cluster directories. Restrict write access to those directories to trusted operators.
 
@@ -39,7 +41,7 @@ Use `Stop-Service ArkManagerWeb` before replacing binaries. The web process and 
 dotnet publish src/ArkManager.Web -c Release -r win-x64 --self-contained true -o artifacts/win-x64
 ```
 
-For HTTPS configuration and LAN access, see [Linux setup](LINUX_SETUP.md#remote-access). ASP.NET Core uses the same Kestrel configuration on both platforms.
+Local-network HTTP works by default. `Manager:AllowLocalNetwork=false` restores loopback-only access. For public HTTPS configuration, see [Linux setup](LINUX_SETUP.md#remote-access); ASP.NET Core uses the same Kestrel configuration on both platforms. The native installer creates the inbound TCP 5080 rule only for Windows Domain and Private profiles.
 
 ### Game ports
 
@@ -53,4 +55,4 @@ Run the tray launcher from the extracted Windows release while the web panel is 
 powershell.exe -NoProfile -STA -File .\deploy\ArkManagerTray.ps1
 ~~~
 
-Double-click the icon to open the local panel. Pass -Port if the panel uses a different loopback HTTP port. **Exit tray** closes the shortcut.
+Double-click the icon to open the local panel. Other devices can use the host’s LAN address on the same port. Pass -Port if the panel uses a different port. **Exit tray** closes the shortcut.

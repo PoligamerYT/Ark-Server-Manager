@@ -26,7 +26,17 @@ printf 'header = "Authorization: Bearer %s"\n' "$ARK_MANAGER_GITHUB_TOKEN" | cur
 irm 'https://api.github.com/repos/PoligamerYT/Ark-Server-Manager/contents/scripts/install.ps1?ref=main' -Headers @{Authorization="Bearer $env:ARK_MANAGER_GITHUB_TOKEN";Accept='application/vnd.github.raw+json'} | iex
 ```
 
-The panel listens at `http://127.0.0.1:5080`. The installer prints the protected location of the initial password file. Sign in as `admin` and change the password. Keep the release credential private. Rotate it by replacing `github-release-token` in the protected data directory and restarting the native panel service.
+The panel listens on all local interfaces at port 5080. Open `http://127.0.0.1:5080` on the host, or use the LAN address printed by the installer from another device on the same private or link-local network. The installer prints the protected location of the initial password file. Sign in as `admin` and change the password. Keep the release credential private. Rotate it by replacing `github-release-token` in the protected data directory and restarting the native panel service.
+
+The Windows installer adds a TCP 5080 rule for Domain and Private firewall profiles only. The Linux installer adds TCP 5080 to firewalld or UFW when either firewall is active. Both remove the rule during the documented uninstall. These rules provide local-network access; they do not permit public plaintext HTTP because the application rejects non-local HTTP clients. Use an explicit HTTPS endpoint and `Manager:AllowRemote` for access outside the LAN.
+
+## Installer terminal and credentials
+
+Both installers show the application banner, timestamped stages, actual operation results, download progress where the platform terminal supports it, and a final service summary. `NO_COLOR` disables ANSI styling. Unicode symbols automatically fall back to ASCII for limited terminals or redirected output.
+
+On a successful fresh interactive installation, the final summary displays the actual administrator username and generated password. It reads the password from the existing protected `bootstrap-password` credential file and does not reset the account. Upgrades retain the existing credential and do not reveal it again.
+
+The password is suppressed when `CI` or `GITHUB_ACTIONS` is set, when output is redirected, or when `ARK_MANAGER_NONINTERACTIVE=1`. It is not passed as a process argument and is not included in installer logs, diagnostics, or error output. Save the displayed password securely; the protected credential file remains the fallback for recovery.
 
 Linux needs a supported glibc distribution with systemd, Bash, curl, Python 3, tar and sha256sum. Packages target x64 and ARM64. Windows packages target x64 and ARM64. ARM64 packages have no live ARK compatibility guarantee. The native launcher runs independently of the panel, as `arkmanager-web` under systemd and the service-specific virtual account under Windows. Grant that account access only to the external ARK roots and SteamCMD files it manages.
 

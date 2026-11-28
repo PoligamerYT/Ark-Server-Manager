@@ -20,6 +20,10 @@ Both installers use self-contained packages and run the panel as a native servic
 
 The supervised service enables **Manager updates** in the panel, including version verification, restart and rollback. Stable packages and checksums are published by the release workflow. [GitHub Releases](https://github.com/PoligamerYT/Ark-Server-Manager/releases) · [Update documentation](docs/UPDATES.md)
 
+The panel listens on all local interfaces by default. Open `http://127.0.0.1:5080` on the host or `http://<host-lan-address>:5080` from another device on the same private or link-local network. Authentication is always required. Internet-facing HTTP is rejected; public HTTPS remains opt-in through `Manager:AllowRemote`.
+
+The native installer displays numbered progress stages, verified operations, service details, local and LAN URLs, and a final summary. On a successful interactive first installation it prints the generated `admin` password once. Passwords are never printed in redirected output or CI logs and are not written to installer logs.
+
 
 ## Run locally
 
@@ -29,9 +33,9 @@ Install the .NET 10 SDK. Set `ARK_MANAGER_ADMIN_PASSWORD` in your environment to
 dotnet run --project src/ArkManager.Web --no-launch-profile
 ```
 
-Open [ARK Server Manager Web](http://127.0.0.1:5080), sign in, then create or import a profile. Use **Manager settings** to install the SteamCMD launcher or discover the one configured on the host. Choose a server directory under a configured server root, then use **Administration** to install or start the server. Configure `RCONEnabled`, `RCONPort`, and `ServerAdminPassword` in **Configuration** for graceful shutdown and console access.
+Open [ARK Server Manager Web](http://127.0.0.1:5080), or use the host’s LAN address from another device, then sign in and create or import a profile. Use **Manager settings** to install the SteamCMD launcher or discover the one configured on the host. Choose a server directory under a configured server root, then use **Administration** to install or start the server. Configure `RCONEnabled`, `RCONPort`, and `ServerAdminPassword` in **Configuration** for graceful shutdown and console access.
 
-The manager serves loopback HTTP by default. The game’s ports and the manager’s web port are configured independently. Set up explicit HTTPS access before using the manager from another machine.
+The manager serves local-network HTTP by default. Private and link-local addresses can open the authenticated panel; public HTTP is rejected. Set `Manager:AllowRemote` with an HTTPS certificate only when access from outside the local network is required. Set `Manager:AllowLocalNetwork` to `false` to return to loopback-only access.
 
 ## Documentation
 

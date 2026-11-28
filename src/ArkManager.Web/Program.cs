@@ -50,8 +50,17 @@ else
         ? Path.Combine(Path.GetDirectoryName(gameData)!, "Globalization") : null;
     options.LegacyLocalizationPath = adjacent is not null && Directory.Exists(adjacent) ? adjacent : null;
 }
-if (builder.Configuration["urls"] is null)
-    builder.WebHost.UseUrls("http://127.0.0.1:5080");
+if (builder.Configuration["urls"] is { } configuredUrls)
+{
+    if (Environment.GetEnvironmentVariable("ARK_MANAGER_SUPERVISED_ROOT") is not null)
+    {
+        var first = configuredUrls.Split(';', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        var port = Uri.TryCreate(first, UriKind.Absolute, out var address) ? address.Port : 5080;
+        builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+    }
+}
+else
+    builder.WebHost.UseUrls("http://0.0.0.0:5080");
 
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton<PortalText>();
@@ -100,7 +109,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     cookie.Cookie.Name = "ark-manager";
     cookie.Cookie.HttpOnly = true;
     cookie.Cookie.SameSite = SameSiteMode.Strict;
-    cookie.Cookie.SecurePolicy = options.AllowRemote ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+    cookie.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
     cookie.ExpireTimeSpan = TimeSpan.FromHours(8);
     cookie.SlidingExpiration = false;
     cookie.Events.OnValidatePrincipal = context =>
@@ -142,12 +151,8 @@ app.UseExceptionHandler(handler => handler.Run(context =>
     Results.Problem("The requested operation could not be completed.").ExecuteAsync(context)));
 app.Use(async (context, next) =>
 {
-    var address = context.Connection.RemoteIpAddress;
-    var loopback = address is not null && IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
-    var host = context.Request.Host.Host.TrimStart('[').TrimEnd(']');
-    var localHost = string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
-        IPAddress.TryParse(host, out var ip) && IPAddress.IsLoopback(ip);
-    if ((options.AllowRemote && !context.Request.IsHttps) || (!options.AllowRemote && (!loopback || !localHost)))
+    if (!PanelNetworkAccess.Allowed(options.AllowRemote, options.AllowLocalNetwork,
+            context.Request.IsHttps, context.Connection.RemoteIpAddress, context.Request.Host.Host))
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         return;

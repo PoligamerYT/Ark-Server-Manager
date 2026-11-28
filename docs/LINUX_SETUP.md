@@ -13,7 +13,9 @@ export Manager__DataPath="$PWD/data"
 ./ArkManager.Web
 ```
 
-Open [the local manager](http://127.0.0.1:5080). Use **Manager settings** to install the SteamCMD launcher, or configure the absolute path to an existing launcher. The hash is persistent, so remove the bootstrap password from the environment after the initial run. The manager expects `ShooterGame/Binaries/Linux/ShooterGameServer` and `ShooterGame/Saved/Config/LinuxServer`. Run it under the same OS account as the dedicated server when adopting a running process.
+Open [the local manager](http://127.0.0.1:5080), or use `http://<host-lan-address>:5080` from another device on the same private or link-local network. Use **Manager settings** to install the SteamCMD launcher, or configure the absolute path to an existing launcher. The hash is persistent, so remove the bootstrap password from the environment after the initial run. The manager expects `ShooterGame/Binaries/Linux/ShooterGameServer` and `ShooterGame/Saved/Config/LinuxServer`. Run it under the same OS account as the dedicated server when adopting a running process.
+
+The native Bash installer prints the generated administrator password only in an interactive fresh-install terminal. Redirected output and CI runs withhold it.
 
 ## systemd
 
@@ -30,9 +32,9 @@ Use `sudo systemctl stop arkmanager` before replacing the release. The unit uses
 
 ## Remote access
 
-For a single operator, a tunnel can retain the loopback server binding. Connect over SSH with local port forwarding of 5080 and then open the browser locally.
+Local-network access is enabled by default. The installer binds the panel to all local interfaces and opens TCP 5080 in an active firewalld or UFW configuration. The application accepts HTTP only from private, link-local, or loopback clients using a local host name or address. Set `Manager:AllowLocalNetwork=false` to return to loopback-only access.
 
-For direct LAN access, configure Kestrel with an `https://` endpoint bound to the intended LAN address. Set `Manager:AllowRemote` to `true`, set `AllowedHosts` to the chosen DNS name and configure a certificate with that name. Supply the certificate password in a protected local configuration provider. The manager rejects plaintext HTTP when remote access is enabled.
+For access outside the local network, configure Kestrel with an `https://` endpoint and a certificate, then set `Manager:AllowRemote` to `true`. Set `AllowedHosts` to the chosen public DNS name. Public plaintext HTTP remains rejected. A tunnel with SSH local port forwarding also remains suitable for a single operator.
 
 Example endpoint settings in the deployed `appsettings.json` or environment equivalents use the following structure.
 

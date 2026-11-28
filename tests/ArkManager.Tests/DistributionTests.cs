@@ -1,5 +1,6 @@
 using ArkManager.Core;
 using ArkManager.Web;
+using System.Net;
 
 namespace ArkManager.Tests;
 
@@ -129,5 +130,20 @@ public sealed class DistributionTests
         Assert.EndsWith(Path.Combine("ShooterGame", "Binaries", "Linux", "libsteam_api.so"), linux.Primary);
         Assert.EndsWith(Path.Combine("ShooterGame", "Binaries", "Linux", "libsteam_api_o.so"),
             linux.Companion);
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", "localhost", true, false, false, true)]
+    [InlineData("192.168.1.25", "192.168.1.10", true, false, false, true)]
+    [InlineData("10.20.30.40", "arkserver.lan", true, false, false, true)]
+    [InlineData("192.168.1.25", "public.example", true, false, false, false)]
+    [InlineData("203.0.113.20", "203.0.113.10", true, false, false, false)]
+    [InlineData("203.0.113.20", "manager.example", false, true, true, true)]
+    [InlineData("192.168.1.25", "192.168.1.10", false, false, false, false)]
+    public void PanelAccessDefaultsToLocalNetworkWithoutExposingPublicHttp(
+        string remote, string host, bool allowLocal, bool allowRemote, bool https, bool expected)
+    {
+        Assert.Equal(expected, PanelNetworkAccess.Allowed(allowRemote, allowLocal, https,
+            IPAddress.Parse(remote), host));
     }
 }

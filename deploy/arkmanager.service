@@ -10,7 +10,7 @@ Group=arkmanager
 WorkingDirectory=/opt/arkmanager
 ExecStart=/opt/arkmanager/ArkManager.Web
 Environment=Manager__DataPath=/var/lib/arkmanager
-Environment=ASPNETCORE_URLS=http://127.0.0.1:5080
+Environment=ASPNETCORE_URLS=http://0.0.0.0:5080
 UMask=0077
 Restart=on-failure
 RestartSec=5

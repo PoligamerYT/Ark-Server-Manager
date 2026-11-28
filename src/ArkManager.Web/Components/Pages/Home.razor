@@ -73,7 +73,7 @@
                         <dt>@Language["Game data library"]</dt><dd>@(Options.GameDataPath ?? PageText["Unavailable"])</dd>
                         <dt>@Language["Discord notifications"]</dt><dd>@PageText[string.IsNullOrWhiteSpace(Options.DiscordWebhookUrl) ? "Disabled" : "Configured"]</dd>
                         <dt>@Language["Email notifications"]</dt><dd>@PageText[string.IsNullOrWhiteSpace(Options.Smtp.Host) ? "Disabled" : "Configured"]</dd>
-                        <dt>@Language["Access"]</dt><dd>@PageText[Options.AllowRemote ? "HTTPS" : "Local host"]</dd>
+                        <dt>@Language["Access"]</dt><dd>@PageText[Options.AllowRemote ? "HTTPS and local network" : Options.AllowLocalNetwork ? "Local network" : "Local host"]</dd>
                     </dl>
                     <div class="actions">
                         <button disabled="@(SteamSetup || Steam.Detected() is not null)" @onclick="InstallSteam">@PageText[SteamSetup ? "Installing SteamCMD…" : "Install SteamCMD"]</button>

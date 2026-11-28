@@ -37,6 +37,7 @@ sealed class PanelSupervisor(InstallLayout layout, ILogger<PanelSupervisor> logg
     private string History => Path.Combine(layout.Root, "update-history.json");
     private string Status => Path.Combine(layout.Root, "update-status.json");
     private string Endpoint => $"http://127.0.0.1:{layout.Port}";
+    private string ListenEndpoint => $"http://0.0.0.0:{layout.Port}";
     private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(2) };
     private readonly string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
 
@@ -156,7 +157,7 @@ sealed class PanelSupervisor(InstallLayout layout, ILogger<PanelSupervisor> logg
         info.Environment["Manager__DataPath"] = layout.Data;
         if (suppressAutoStart) info.Environment["ARK_MANAGER_SKIP_AUTOSTART"] = "1";
         info.ArgumentList.Add("--urls");
-        info.ArgumentList.Add(Endpoint);
+        info.ArgumentList.Add(ListenEndpoint);
         var secret = Storage.SafePath(Path.Combine(layout.Data, "bootstrap-password"));
         if (File.Exists(secret)) info.Environment["ARK_MANAGER_ADMIN_PASSWORD"] = File.ReadAllText(secret).Trim();
         var releaseToken = Storage.SafePath(Path.Combine(layout.Data, "github-release-token"));
