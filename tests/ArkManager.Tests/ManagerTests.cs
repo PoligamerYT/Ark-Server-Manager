@@ -1,6 +1,8 @@
 using System.IO.Compression;
 using ArkManager.Core;
 using ArkManager.Infrastructure;
+using ArkManager.Web;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace ArkManager.Tests;
 
@@ -541,6 +543,26 @@ public sealed class ManagerTests : IDisposable
         Assert.Equal(TekNativeCondition.Incomplete, manager.InspectTekNative(profile.Id).Condition);
         var tournament = manager.Save(new() { Name = "SOTF", SurvivalOfTheFittest = true });
         Assert.Equal(TekNativeCondition.Unsupported, manager.InspectTekNative(tournament.Id).Condition);
+    }
+
+    [Fact]
+    public async Task TekLifecycleRequiresRecoveryAfterAnInterruptedTransaction()
+    {
+        var (manager, _) = Create();
+        var profile = manager.Save(new());
+        var stateRoot = manager.TekManagementDirectory(profile.Id);
+        Directory.CreateDirectory(stateRoot);
+        File.WriteAllText(Path.Combine(stateRoot, "transaction.json"),
+            """{"operation":"Install","backupId":"fixture","startedAt":"2026-01-01T00:00:00Z"}""");
+        using var http = new HttpClient();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        using var releaseHttp = new HttpClient();
+        var installer = new TekWrapperInstaller(manager,
+            new TekUpstreamReleases(releaseHttp, cache), http);
+
+        Assert.NotNull(installer.Status(profile.Id).PendingRecovery);
+        await Assert.ThrowsAsync<ManagerException>(() =>
+            installer.InstallAsync(profile.Id, "1.1.1.0", CancellationToken.None));
     }
 
     [Fact]

@@ -2,10 +2,16 @@
 @using System.Text.Json
 @inject ServerManager Manager
 @inject ManagerOptions Options
+@inject TekUpstreamReleases TekReleases
+@inject TekWrapperInstaller TekInstaller
+@inject IJSRuntime JS
 
 <section class="panel">
     <div class="panel-heading"><div><h2>TEKWrapper</h2><p>@Native?.Summary</p></div>
         <button @onclick="CheckLayout">Check native layout</button>
+        <button disabled="@CheckingUpstream" @onclick="() => CheckUpstream(true)">
+            @(CheckingUpstream ? "Checking upstream…" : "Check upstream release")
+        </button>
         <a class="button" href="https://github.com/Nuclearistt/TEKWrapper/releases" target="_blank" rel="noopener noreferrer">Upstream releases</a>
     </div>
     @if (Native is { } native)
@@ -15,12 +21,77 @@
             <dt>Primary library</dt><dd>@(native.LibraryPresent ? "Present" : "Missing") @if (native.LibrarySha256 is { } hash) { <small class="mono">@hash[..Math.Min(16, hash.Length)]…</small> }</dd>
             <dt>Companion library</dt><dd>@(native.CompanionPresent ? "Present" : "Missing")</dd>
             <dt>Official version</dt><dd>@(native.OfficialVersion ?? "Unknown or not an official TEKWrapper build")</dd>
+            @if (Upstream is { } upstream)
+            {
+                <dt>Latest official release</dt>
+                <dd><a href="@upstream.Page" target="_blank" rel="noopener noreferrer">@upstream.Version</a>
+                    @if (upstream.Published is { } published) { <small>@published.ToLocalTime().ToString("g")</small> }</dd>
+                <dt>Release check</dt><dd>@UpstreamStatus(upstream)</dd>
+            }
             <dt>Checked</dt><dd>@native.CheckedAt.ToLocalTime().ToString("g")</dd>
         </dl>
         @foreach (var warning in native.Warnings)
         {
             <p class="notice" role="status">@warning</p>
         }
+        @if (Upstream is { } release)
+        {
+            <details>
+                <summary>Official release notes and assets</summary>
+                @if (!string.IsNullOrWhiteSpace(release.Notes)) { <pre class="console">@release.Notes</pre> }
+                <ul>
+                    @foreach (var asset in release.Assets)
+                    {
+                        <li><a href="@asset.Download" target="_blank" rel="noopener noreferrer">@asset.Name</a>
+                            · @($"{asset.Size / 1024d:0.0} KB")
+                            · @(asset.Sha256 is null ? "No GitHub SHA-256 digest" : "SHA-256 " + asset.Sha256[..16] + "…")</li>
+                    }
+                </ul>
+                <p class="notice">Automatic lifecycle actions are limited to reviewed stable releases whose official SHA-256 matches the manager's fingerprint. Inspect the upstream license and ownership-check implications before installing.</p>
+            </details>
+        }
+        <div class="notice">
+            <h3>Managed installation</h3>
+            <p>The manager can install, repair, update, roll back and uninstall an unmodified official release in this server directory. It refuses active servers, unsupported profiles, unknown layouts, and artifacts that do not match the reviewed SHA-256. It never changes BattlEye or Steam authentication.</p>
+            @if (Management.Managed is { } managed)
+            {
+                <p><strong>Manager-owned:</strong> @managed.Version · @managed.LastOperation · @managed.ChangedAt.ToLocalTime().ToString("g")</p>
+                @if (managed.PreviousBackupId is not null) { <p>The previous managed release is available for rollback.</p> }
+            }
+            else if (Native?.Condition == TekNativeCondition.Official)
+            {
+                <p>TEKWrapper is installed outside manager ownership. Its upstream metadata and diagnostics are available, but the manager will not overwrite or uninstall it.</p>
+            }
+            else if (Native is { Condition: TekNativeCondition.Modified or TekNativeCondition.Incomplete or TekNativeCondition.Unreadable })
+            {
+                <p>The native layout is not in a known safe state for automatic replacement. Restore or repair the files outside the manager first.</p>
+            }
+            @if (Management.PendingRecovery is { } pending)
+            {
+                <p class="notice">@pending</p>
+            }
+            <div class="actions">
+                @if (Management.PendingRecovery is null && Management.Managed is null &&
+                     Native is { Condition: TekNativeCondition.NotInstalled, LibraryPresent: true })
+                {
+                    <button class="primary" disabled="@Busy" @onclick="Install">Install TEKWrapper</button>
+                }
+                @if (Management.PendingRecovery is null && Management.Managed is not null)
+                {
+                    <button class="primary" disabled="@Busy" @onclick="Install">@InstallLabel()</button>
+                    @if (Management.Managed.PreviousBackupId is not null)
+                    {
+                        <button disabled="@Busy" @onclick="Rollback">Roll back TEKWrapper</button>
+                    }
+                    <button class="danger" disabled="@Busy" @onclick="Uninstall">Uninstall and restore original</button>
+                }
+                @if (Management.PendingRecovery is not null)
+                {
+                    <button class="primary" disabled="@Busy" @onclick="Recover">Recover interrupted operation</button>
+                }
+                @if (Busy) { <span role="status">@OperationMessage</span> }
+            </div>
+        </div>
     }
     <div class="form-stack">
         <label class="switch"><input type="checkbox" @bind="Enabled" /> Include the information URL when launching</label>
@@ -82,6 +153,11 @@
     private string Draft = "{}";
     private string? Message;
     private TekNativeState? Native;
+    private TekUpstreamRelease? Upstream;
+    private bool CheckingUpstream;
+    private TekWrapperManagementStatus Management = new(null, 0);
+    private bool Busy;
+    private string? OperationMessage;
 
     protected override void OnInitialized()
     {
@@ -97,10 +173,97 @@
         if (profile.ClusterId.Length > 0)
             Sources = Manager.Profiles().Where(item => item.Id != ProfileId && item.ClusterId == profile.ClusterId &&
                 item.TekInformation is { SharedProfileId: null }).ToArray();
+        Management = TekInstaller.Status(ProfileId);
         CheckLayout();
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await CheckUpstream(false);
+    }
+
     private void CheckLayout() => Guard(() => Native = Manager.InspectTekNative(ProfileId));
+    private string InstallLabel()
+    {
+        if (Native?.OfficialVersion is not { } installed || Upstream is not { } release || installed == release.Version.ToString())
+            return "Repair TEKWrapper";
+        return Version.TryParse(installed, out var current) && current < release.Version
+            ? $"Update TEKWrapper to {release.Version}" : "Repair TEKWrapper";
+    }
+    private async Task Install()
+    {
+        if (Upstream is not { } release || Busy) return;
+        var confirm = $"Download and install the unmodified official TEKWrapper {release.Version} in this stopped server? The manager will back up the original Steam API files for uninstall.";
+        if (!await JS.InvokeAsync<bool>("confirm", confirm)) return;
+        Busy = true;
+        OperationMessage = "Downloading, verifying and installing TEKWrapper…";
+        try
+        {
+            Management = await TekInstaller.InstallAsync(ProfileId, release.Version.ToString(), CancellationToken.None);
+            Native = Manager.InspectTekNative(ProfileId);
+            Message = $"TEKWrapper {Management.Managed?.Version} installed and verified.";
+        }
+        catch (Exception exception) { Message = ServerManager.Error(exception); }
+        finally { Busy = false; StateHasChanged(); }
+    }
+    private async Task Rollback()
+    {
+        if (Busy || !await JS.InvokeAsync<bool>("confirm",
+                "Restore the previous manager-owned TEKWrapper release? The server must remain stopped.")) return;
+        Busy = true;
+        try
+        {
+            Management = TekInstaller.Rollback(ProfileId);
+            Native = Manager.InspectTekNative(ProfileId);
+            Message = $"TEKWrapper rolled back to {Management.Managed?.Version}.";
+        }
+        catch (Exception exception) { Message = ServerManager.Error(exception); }
+        finally { Busy = false; StateHasChanged(); }
+    }
+    private async Task Uninstall()
+    {
+        if (Busy || !await JS.InvokeAsync<bool>("confirm",
+                "Remove the manager-owned TEKWrapper files and restore the original Steam API layout? Server data and configuration are not removed.")) return;
+        Busy = true;
+        try
+        {
+            Management = TekInstaller.Uninstall(ProfileId);
+            Native = Manager.InspectTekNative(ProfileId);
+            Message = "TEKWrapper uninstalled and the original native layout restored.";
+        }
+        catch (Exception exception) { Message = ServerManager.Error(exception); }
+        finally { Busy = false; StateHasChanged(); }
+    }
+    private async Task Recover()
+    {
+        if (Busy || !await JS.InvokeAsync<bool>("confirm",
+                "Restore the backup recorded by the interrupted TEKWrapper operation? The server must remain stopped.")) return;
+        Busy = true;
+        try
+        {
+            Management = TekInstaller.Recover(ProfileId);
+            Native = Manager.InspectTekNative(ProfileId);
+            Message = "Interrupted TEKWrapper operation recovered.";
+        }
+        catch (Exception exception) { Message = ServerManager.Error(exception); }
+        finally { Busy = false; StateHasChanged(); }
+    }
+    private async Task CheckUpstream(bool force)
+    {
+        if (CheckingUpstream) return;
+        CheckingUpstream = true;
+        try { Upstream = await TekReleases.LatestAsync(CancellationToken.None, force); }
+        catch (Exception exception) { Message = ServerManager.Error(exception); }
+        finally { CheckingUpstream = false; StateHasChanged(); }
+    }
+    private string UpstreamStatus(TekUpstreamRelease release)
+    {
+        if (!Version.TryParse(Native?.OfficialVersion, out var installed))
+            return "The installed native file is not a recognized official release.";
+        return installed == release.Version ? "The detected official version is current."
+            : installed < release.Version ? $"Official release {release.Version} is newer than detected {installed}."
+            : $"Detected official version {installed} is newer than the latest stable release.";
+    }
     private static string NativeLabel(TekNativeCondition state) => state switch
     {
         TekNativeCondition.NotInstalled => "Normal Steam layout",

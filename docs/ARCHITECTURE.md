@@ -25,6 +25,9 @@ Use the authentication cookie from `POST /session/login`. The login form at `GET
 | `/api/profiles/import` | POST legacy JSON and an optional installation directory override |
 | `/api/profiles/{id}/export` | GET the profile JSON |
 | `/api/profiles/{id}` | DELETE remove the profile record |
+| `/api/tekwrapper/upstream-release` | GET cached official TEKWrapper release metadata; `force=true` bypasses the cache |
+| `/api/profiles/{id}/tekwrapper/install` | POST a stable version after the official asset hash and stopped-profile checks |
+| `/api/profiles/{id}/tekwrapper/rollback`, `/uninstall`, `/recover` | POST a manager-owned previous version, restore the original native layout, or recover a durable interrupted transaction |
 | `/api/profiles/{id}/status`, `/query`, `/installation`, `/activity`, `/log`, `/backups` | GET profile status and operational data |
 | `/api/profiles/{id}/ini/{kind}` | GET and PUT with the original version and edited text |
 | `/api/profiles/{id}/operations/{operation}` | POST background operation, optional `argument` for a backup name or announcement |

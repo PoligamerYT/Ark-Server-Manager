@@ -62,6 +62,10 @@ builder.Services.AddHttpClient<ManagerUpdates>().ConfigurePrimaryHttpMessageHand
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<GitHubManagerReleases>().ConfigurePrimaryHttpMessageHandler(() =>
     new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddHttpClient<TekUpstreamReleases>().ConfigurePrimaryHttpMessageHandler(() =>
+    new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddHttpClient<TekWrapperInstaller>().ConfigurePrimaryHttpMessageHandler(() =>
+    new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddSingleton<PanelUpdater>();
 builder.Services.AddSingleton<Storage>();
 builder.Services.AddSingleton<IArkPlatform, ArkPlatform>();
@@ -261,6 +265,8 @@ api.MapPost("/manager-update", (PanelUpdateRequest request, PanelUpdater updater
     updater.Queue(request.Version, request.Rollback);
     return Results.Accepted();
 });
+api.MapGet("/tekwrapper/upstream-release", async (bool force, TekUpstreamReleases releases, CancellationToken token) =>
+    await releases.LatestAsync(token, force));
 api.MapPost("/profiles", (ServerProfile profile, ServerManager manager) => manager.Save(profile));
 api.MapPost("/profiles/{id:guid}/duplicate", (Guid id, DuplicateProfileRequest request, ServerManager manager) => manager.Duplicate(id, request.Name));
 api.MapGet("/profiles/{id:guid}/export", (Guid id, ServerManager manager) =>
@@ -272,15 +278,25 @@ api.MapGet("/profiles/{id:guid}/support", (Guid id, ServerManager manager, Sched
 api.MapDelete("/profiles/{id:guid}", (Guid id, ServerManager manager) => { manager.Delete(id); return Results.NoContent(); });
 api.MapGet("/profiles/{id:guid}/launch", (Guid id, ServerManager manager) => manager.Preview(id));
 api.MapGet("/profiles/{id:guid}/status", (Guid id, ServerManager manager) => manager.Status(id));
-api.MapGet("/profiles/{id:guid}/tek-information", (Guid id, ServerManager manager) =>
+api.MapGet("/profiles/{id:guid}/tek-information", (Guid id, ServerManager manager, TekWrapperInstaller installer) =>
     new
     {
         metadata = manager.Profile(id).TekInformation,
         layout = manager.TekNativeLayout(id),
-        native = manager.InspectTekNative(id)
+        native = manager.InspectTekNative(id),
+        management = installer.Status(id)
     });
 api.MapPut("/profiles/{id:guid}/tek-information", (Guid id, TekMetadataOptions metadata, ServerManager manager) =>
     manager.Save(manager.Profile(id) with { TekInformation = metadata }).TekInformation);
+api.MapPost("/profiles/{id:guid}/tekwrapper/install",
+    async (Guid id, TekWrapperInstallRequest request, TekWrapperInstaller installer, CancellationToken token) =>
+        await installer.InstallAsync(id, request.Version ?? "", token));
+api.MapPost("/profiles/{id:guid}/tekwrapper/rollback",
+    (Guid id, TekWrapperInstaller installer) => installer.Rollback(id));
+api.MapPost("/profiles/{id:guid}/tekwrapper/uninstall",
+    (Guid id, TekWrapperInstaller installer) => installer.Uninstall(id));
+api.MapPost("/profiles/{id:guid}/tekwrapper/recover",
+    (Guid id, TekWrapperInstaller installer) => installer.Recover(id));
 api.MapGet("/profiles/{id:guid}/query", async (Guid id, ServerManager manager, SteamQuery query, CancellationToken token) =>
 {
     if (manager.Status(id).Pid is null)
@@ -366,6 +382,7 @@ public sealed record ConsoleRequest(string Command);
 public sealed record ImportRequest(string Json, string? Directory);
 public sealed record InstallationRequest(string Directory, string? Name, string? Map);
 public sealed record PanelUpdateRequest(string Version, bool Rollback = false);
+public sealed record TekWrapperInstallRequest(string? Version);
 public sealed record DuplicateProfileRequest(string Name);
 public sealed record ScheduleRequest(Operation Operation, int IntervalMinutes, DateTimeOffset FirstRun, string? Message,
     DayOfWeek[]? Weekdays = null, TimeOnly? LocalTime = null, string? TimeZoneId = null);

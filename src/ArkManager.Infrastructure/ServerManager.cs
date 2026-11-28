@@ -35,6 +35,32 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
     public ServerProfile Profile(Guid id) =>
         Profiles().FirstOrDefault(profile => profile.Id == id) ?? throw new ManagerException("Server profile not found.");
 
+    public string TekManagementDirectory(Guid id)
+    {
+        lock (gate)
+        {
+            Profile(id);
+            return Storage.SafePath(Path.Combine(storage.Data, "tek-wrapper", id.ToString("N")));
+        }
+    }
+
+    public T MutateTek<T>(Guid id, Func<ServerProfile, string, string, T> action)
+    {
+        lock (gate)
+        {
+            var profile = Profile(id);
+            EnsureIdle(id);
+            RequireStopped(profile);
+            if (profile.SurvivalOfTheFittest)
+                throw new ManagerException("TEKWrapper supports Survival Evolved profiles only.");
+            var root = Root(profile);
+            var state = Storage.SafePath(Path.Combine(storage.Data, "tek-wrapper", id.ToString("N")));
+            return action(profile, root, state);
+        }
+    }
+
+    public void TekActivity(Guid id, string message) => Report(id, message);
+
     public ServerProfile Save(ServerProfile profile)
     {
         profile = profile with { };

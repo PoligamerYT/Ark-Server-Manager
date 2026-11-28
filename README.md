@@ -46,7 +46,7 @@ The manager serves loopback HTTP by default. The gameâ€™s ports and the managerâ
 
 ## Integrations
 
-**TEK Server Information** provides a per-profile visual and JSON editor, cluster sharing, export and optional public hosting. [TEKWrapper integration](docs/TEKWRAPPER_INTEGRATION.md)
+**TEK Server Information** provides a per-profile visual and JSON editor, cluster sharing, export and optional public hosting. The TEKWrapper tab also detects native layouts and can install, update, back up, roll back or uninstall a reviewed official release in a stopped server made by an authorized administrator. [TEKWrapper integration](docs/TEKWRAPPER_INTEGRATION.md)
 
 Set `Manager__GameDataPath` to an existing ASM `GameData` folder to enable the game data browser. Set `Manager__DiscordWebhookUrl` on the host to enable Discord operation notifications. The webhook URL contains a secret and belongs in private host configuration. [Discord webhook documentation](https://docs.discord.com/developers/resources/webhook#execute-webhook)
 

@@ -149,6 +149,16 @@ public sealed record TekNativeState(TekNativeCondition Condition, bool Supported
     string? CompanionSha256, string? OfficialVersion, string Summary, IReadOnlyList<string> Warnings,
     DateTimeOffset CheckedAt);
 
+public sealed record TekWrapperManagedState(string Version, string Sha256, string OriginalBackupId,
+    string? PreviousBackupId, DateTimeOffset ChangedAt, string? LastOperation = null, string? LastError = null);
+
+public sealed record TekWrapperBackupManifest(string Id, string Reason, DateTimeOffset At,
+    string? ManagedVersion, bool PrimaryExisted, string? PrimarySha256,
+    bool CompanionExisted, string? CompanionSha256);
+
+public sealed record TekWrapperManagementStatus(TekWrapperManagedState? Managed, int BackupCount,
+    string? PendingRecovery = null);
+
 public sealed class ManagerOptions
 {
     public RemoteConsoleTarget[] RemoteConsoles { get; set; } = [];

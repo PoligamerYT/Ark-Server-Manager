@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { chromium, request } from "playwright-core";
@@ -8,6 +9,7 @@ const baseURL = process.env.ARK_TEST_URL ?? "http://127.0.0.1:5080";
 const password = process.env.ARK_TEST_PASSWORD;
 assert.ok(password, "Set ARK_TEST_PASSWORD for a disposable manager instance.");
 const fixture = "Browser fixture " + Date.now();
+const gameplayPreset = "Fixture gameplay " + Date.now();
 const browser = await chromium.launch({
     executablePath: process.env.ARK_TEST_BROWSER,
     channel: process.env.ARK_TEST_BROWSER ? undefined : "msedge",
@@ -99,7 +101,7 @@ try {
     assert.ok(!migrationDraft.includes("MaxTributeItems="));
 
     await page.locator("summary").filter({ hasText: "Gameplay presets" }).click();
-    await page.getByLabel("Preset name").fill("Fixture gameplay");
+    await page.getByLabel("Preset name").fill(gameplayPreset);
     await page.getByLabel("INI contents").fill(originalIni + "TamingSpeedMultiplier=5\n");
     await page.getByRole("button", { name: "Save draft as preset" }).click();
     await page.getByText("Gameplay preset saved.").waitFor();
@@ -284,6 +286,29 @@ try {
     assert.equal(support.headers()["content-type"], "application/zip");
     assert.ok((await support.body()).includes(Buffer.from("diagnostics.json")));
     await page.getByRole("button", { name: "TEKWrapper", exact: true }).click();
+    await page.getByRole("button", { name: "Check upstream release", exact: true }).click();
+    await page.getByText("Latest official release", { exact: true }).waitFor();
+    await page.getByRole("link", { name: "1.1.1.0", exact: true }).waitFor();
+    if (process.env.ARK_TEST_TEK_INSTALL === "1") {
+        const primary = process.platform === "win32"
+            ? join(saved.directory, "Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv132", "Win64", "steam_api64.dll")
+            : join(saved.directory, "ShooterGame", "Binaries", "Linux", "libsteam_api.so");
+        const stock = Buffer.from("disposable stock Steam API fixture");
+        await mkdir(join(primary, ".."), { recursive: true });
+        await writeFile(primary, stock);
+        await page.getByRole("button", { name: "Check native layout", exact: true }).click();
+        page.once("dialog", dialog => dialog.accept());
+        await page.getByRole("button", { name: "Install TEKWrapper", exact: true }).click();
+        await page.getByText(/installed and verified/).waitFor({ timeout: 120_000 });
+        const managed = await (await authenticated.get(profileUrl + "/tek-information")).json();
+        assert.equal(managed.management.managed.version, "1.1.1.0");
+        assert.equal(managed.native.condition, "Official");
+        page.once("dialog", dialog => dialog.accept());
+        await page.getByRole("button", { name: "Uninstall and restore original", exact: true }).click();
+        await page.getByText("TEKWrapper uninstalled and the original native layout restored.").waitFor();
+        assert.equal(createHash("sha256").update(await readFile(primary)).digest("hex"),
+            createHash("sha256").update(stock).digest("hex"));
+    }
     await page.getByLabel("Metadata JSON", { exact: true }).fill('{"ServerName":"","ServerDescription":{"Taming":2.5}}');
     await page.getByLabel("External metadata URL").fill("https://example.com/server-information.json");
     await page.getByLabel("Include the information URL when launching").check();
@@ -361,7 +386,8 @@ try {
     await page.getByRole("button", { name: "Server monitor", exact: true }).click();
     await page.getByRole("heading", { name: "Server monitor", exact: true }).waitFor();
     await page.getByRole("row").filter({ hasText: tournament }).waitFor();
-    await page.getByRole("button", { name: "Select all", exact: true }).click();
+    await page.getByLabel("Select " + fixture, { exact: true }).check();
+    await page.getByLabel("Select " + tournament, { exact: true }).check();
     await page.getByRole("button", { name: "Back up selected", exact: true }).click();
     await page.getByRole("button", { name: "Confirm batch", exact: true }).click();
     await page.getByText("Finished 2 of 2 selected operations.").waitFor();
@@ -412,7 +438,8 @@ try {
         assert.ok((await authenticated.put(endpoint, { headers: csrf, data: { ...current, text } })).ok());
     }
     const syncTargets = [];
-    for (const name of ["Sync destination A", "Sync destination B"]) {
+    const syncStamp = Date.now();
+    for (const name of ["Sync destination A " + syncStamp, "Sync destination B " + syncStamp]) {
         const response = await authenticated.post("/api/profiles", { headers: csrf, data: { name } });
         assert.ok(response.ok());
         const profile = await response.json();
@@ -488,7 +515,7 @@ try {
     await page.getByText("Manager activity", { exact: true }).click();
     await page.getByRole("button", { name: "Refresh manager activity" }).click();
     await page.getByLabel("Find manager activity").fill("Sync destination A");
-    await page.getByRole("row").filter({ hasText: "Synchronized settings from another profile." }).waitFor();
+    await page.getByRole("row").filter({ hasText: "Synchronized settings from another profile." }).first().waitFor();
     await page.getByRole("link", { name: "Download activity", exact: true }).waitFor();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByLabel("Administrator password").waitFor();

@@ -1,5 +1,7 @@
 # Validation
 
+The v1.4.5 working revision passes a zero-warning Release build and all 53 C# tests. The browser smoke test was repeated against the same persistent disposable manager after making its global preset, synchronization targets and batch selection idempotent. Its TEK path downloaded and installed the official reviewed Windows release, verified SHA-256 and native state, uninstalled it, and checked restoration of the original fixture bytes. A fresh `win-x64` 1.4.5 package then passed the local supervisor fixture for activation, rollback, failed-candidate recovery, profile persistence and authenticated-session persistence. [TEK details](TEKWRAPPER_INTEGRATION.md)
+
 Live game checks use a short runtime budget and an independent process cleanup deadline. Installation, backup and Workshop checks can run with the game stopped.
 
 ## Native releases
