@@ -28,6 +28,7 @@ public sealed record ServerProfile
     public string SteamBranch { get; set; } = "";
     public bool SurvivalOfTheFittest { get; set; }
     public TekMetadataOptions? TekInformation { get; set; }
+    public bool TekWrapperInstallPending { get; set; }
     public const int SurvivalEvolvedApp = 346110;
     public const int SurvivalEvolvedServerApp = 376030;
     public const int SurvivalOfTheFittestApp = 407530;

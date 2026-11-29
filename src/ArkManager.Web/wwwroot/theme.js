@@ -55,6 +55,7 @@
     }
 
     window.arkTheme = {
+        repaint: paint,
         get: () => ({ ...preferences }),
         select: edition => apply({ ...preferences, edition }),
         update: (key, value) => apply({ ...preferences, [key]: value }),
@@ -64,8 +65,7 @@
             return apply(defaults);
         },
         toggle() {
-            if (preferences.edition !== "default")
-                return apply({ ...preferences, edition: "default" });
+            if (preferences.edition !== "default") return;
             mode = mode === "light" ? "dark" : "light";
             write(legacyKey, mode);
             paint();

@@ -17,12 +17,25 @@ public sealed class ScheduleStore(Storage storage, ServerManager manager)
         DayOfWeek[]? weekdays = null, TimeOnly? localTime = null, string? timeZoneId = null)
     {
         manager.Profile(profileId);
+        if (next <= DateTimeOffset.UtcNow.AddSeconds(-30))
+            throw new ManagerException("Choose a future start time.");
+        var task = ValidateTemplateSchedule(profileId, operation, interval, next, message, weekdays, localTime, timeZoneId, false);
+        lock (gate)
+        {
+            var all = Load();
+            all.Add(task);
+            Storage.Save(Location, all);
+        }
+        return task;
+    }
+
+    public static Schedule ValidateTemplateSchedule(Guid profileId, Operation operation, int interval, DateTimeOffset next,
+        string? message, DayOfWeek[]? weekdays, TimeOnly? localTime, string? timeZoneId, bool isPaused)
+    {
         if (operation is not (Operation.Backup or Operation.Restart or Operation.Update or Operation.Announce or
                 Operation.Start or Operation.Stop or Operation.InstallMods or Operation.UpdateAndRestart or Operation.BackupAndRestart or Operation.CheckUpdate or
                 Operation.RestartIfRunning or Operation.StopAndUpdate or Operation.ShutdownUpdateRestart or Operation.BackupLive))
             throw new ManagerException("This operation cannot be scheduled.");
-        if (next <= DateTimeOffset.UtcNow.AddSeconds(-30))
-            throw new ManagerException("Choose a future start time.");
         if (weekdays is null && interval is < 1 or > 525600)
             throw new ManagerException("Repeat intervals must be between 1 minute and 365 days.");
         if (weekdays is not null && (weekdays.Length == 0 || weekdays.Length > 7 ||
@@ -35,15 +48,8 @@ public sealed class ScheduleStore(Storage storage, ServerManager manager)
         var zone = weekdays is null ? null : ResolveZone(timeZoneId ?? TimeZoneInfo.Local.Id);
         if (zone is not null)
             next = NextWeekly(next.AddTicks(-1), weekdays!, localTime!.Value, zone);
-        var task = new Schedule(Guid.NewGuid(), profileId, operation, interval, next.ToUniversalTime(), message,
-            Weekdays: weekdays, LocalTime: localTime, TimeZoneId: zone?.Id);
-        lock (gate)
-        {
-            var all = Load();
-            all.Add(task);
-            Storage.Save(Location, all);
-        }
-        return task;
+        return new Schedule(Guid.NewGuid(), profileId, operation, interval, next.ToUniversalTime(), message,
+            Weekdays: weekdays, LocalTime: localTime, TimeZoneId: zone?.Id, IsPaused: isPaused);
     }
 
     public int ImportLegacy(Guid profileId, IReadOnlyList<LegacySchedule> drafts, DateTimeOffset now, string timeZoneId)
@@ -87,6 +93,25 @@ public sealed class ScheduleStore(Storage storage, ServerManager manager)
             if (count != 0)
                 Storage.Save(Location, all);
             return count;
+        }
+    }
+
+    public void CopyTemplateSchedules(Guid profileId, IReadOnlyList<Schedule> templates)
+    {
+        if (templates.Count == 0) return;
+        manager.Profile(profileId);
+        var now = DateTimeOffset.UtcNow;
+        var copies = templates.Select(task => task with
+        {
+            Id = Guid.NewGuid(), ProfileId = profileId,
+            NextRun = task.NextRun > now ? task.NextRun : NextOccurrence(task, now),
+            LastRun = null, Result = null, History = null, RunRequestedAt = null
+        }).ToArray();
+        lock (gate)
+        {
+            var all = Load();
+            all.AddRange(copies);
+            Storage.Save(Location, all);
         }
     }
 

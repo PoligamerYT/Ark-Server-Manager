@@ -69,6 +69,14 @@ builder.Services.AddHttpClient<SteamDirectory>().ConfigurePrimaryHttpMessageHand
 builder.Services.AddHttpClient<ManagerUpdates>().ConfigurePrimaryHttpMessageHandler(() =>
     new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<CommunityState>();
+builder.Services.AddSingleton<ProfileTemplateLibrary>();
+builder.Services.AddHttpClient<CommunityCloud>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.MaxResponseContentBufferSize = 360_000;
+}).ConfigurePrimaryHttpMessageHandler(() =>
+    new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHttpClient<GitHubManagerReleases>().ConfigurePrimaryHttpMessageHandler(() =>
     new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHttpClient<TekUpstreamReleases>().ConfigurePrimaryHttpMessageHandler(() =>
@@ -98,6 +106,7 @@ builder.Services.AddSingleton<SessionRegistry>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<AuthenticationStateProvider, CircuitAuthentication>();
 builder.Services.AddHostedService<OperationNotifications>();
+builder.Services.AddHostedService<TemplateTekInstallWorker>();
 builder.Services.AddSingleton<PluginHub>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<PluginHub>());
 builder.Services.AddHostedService<DiscordCommands>();
@@ -167,6 +176,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.UseAntiforgery();
+app.MapCommunityWorkshop();
 
 app.MapPost("/session/login", async (HttpContext context, IAntiforgery antiforgery, AdminAccount account) =>
 {

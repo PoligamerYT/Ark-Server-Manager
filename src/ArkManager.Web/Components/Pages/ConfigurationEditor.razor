@@ -8,7 +8,7 @@
 
 <section class="panel">
     <div class="panel-heading">
-        <div><h2>@Language["Server configuration"]</h2><p>@PageText["Edit the active platform’s INI files."]</p></div>
+        <div><h2>@Language["Server configuration"]</h2><p>@PageText[ReadTemplateConfig is null ? "Edit the active platform’s INI files." : "Edit the template’s INI files."]</p></div>
         <div class="actions">
             <button @onclick="Load">@PageText["Reload"]</button>
             <button class="primary" disabled="@(!Dirty || !CanEdit)" @onclick="Save">@Language["Save configuration"]</button>
@@ -37,7 +37,7 @@
     </div>
     @if (!Raw && Search.Trim().Length > 0 && !(Advanced && Kind == "Game"))
     {
-        var elsewhere = Catalog.Entries.Where(entry => entry.File != Kind && EditionMatches(entry) && SearchMatches(entry)).GroupBy(entry => entry.File);
+        var elsewhere = Catalog.Entries.Where(entry => entry.File != Kind && (!TemplateMode || !ProfileTemplateLibrary.IsHostSetting(entry)) && EditionMatches(entry) && SearchMatches(entry)).GroupBy(entry => entry.File);
         <div class="actions panel-footer">
             @foreach (var file in elsewhere)
             {
@@ -45,7 +45,7 @@
             }
         </div>
     }
-    @if (!Raw && Kind != "Engine" && Sources.Count > 0)
+    @if (!TemplateMode && !Raw && Kind != "Engine" && Sources.Count > 0)
     {
         <details>
             <summary>@PageText["Copy settings from another profile"]</summary>
@@ -67,11 +67,14 @@
             </div>
         </details>
     }
+    @if (!TemplateMode)
+    {
         <details>
             <summary>@UiText["Import settings from an ASM profile"]</summary>
             <label>@PageText["ASM profile file"] <InputFile OnChange="ImportSettings" accept=".profile,.json" disabled="@(!CanEdit)" /></label>
             <p>@PageText["Import supported values into the selected INI draft. Review the draft before saving."]</p>
         </details>
+    }
     @if (Kind != "Engine")
     {
         <details>
@@ -167,11 +170,24 @@
 
 @code {
     [Parameter, EditorRequired] public Guid ProfileId { get; set; }
+    [Parameter] public Func<string, ConfigFile>? ReadTemplateConfig { get; set; }
+    [Parameter] public Func<string, ConfigFile, ConfigFile>? WriteTemplateConfig { get; set; }
     [Parameter] public bool SurvivalOfTheFittest { get; set; }
     [Parameter] public bool CanEdit { get; set; }
     [Parameter] public string? InitialLegacyProfile { get; set; }
     [Parameter] public EventCallback OnProfilePreviewed { get; set; }
     private string Kind = "GameUserSettings";
+    private bool TemplateMode => ReadTemplateConfig is not null;
+
+    public IEnumerable<KeyValuePair<string, string>> TemplateDrafts()
+    {
+        foreach (var (kind, draft) in drafts)
+            if (kind != Kind && draft.Text != draft.Original.Text)
+                yield return new(kind, draft.Text);
+        if (Dirty) yield return new(Kind, Text);
+    }
+
+    private ConfigFile ReadFile(string kind) => ReadTemplateConfig is { } read ? read(kind) : Manager.ReadConfig(ProfileId, kind);
     private readonly Dictionary<string, (ConfigFile Original, string Text)> drafts = new();
     private readonly Dictionary<string, string> otherFiles = new();
     private IReadOnlyList<ServerProfile> Sources = [];
@@ -208,7 +224,7 @@
 
     protected override void OnInitialized()
     {
-        Sources = Manager.Profiles().Where(profile => profile.Id != ProfileId).ToArray();
+        if (!TemplateMode) Sources = Manager.Profiles().Where(profile => profile.Id != ProfileId).ToArray();
         RefreshPresets();
         Load();
         if (InitialLegacyProfile is { } profile)
@@ -232,7 +248,7 @@
             var count = 0;
             foreach (var file in new[] { "GameUserSettings", "Game", "Engine" })
             {
-                var original = file == Kind ? Original : Manager.ReadConfig(ProfileId, file);
+                var original = file == Kind ? Original : ReadFile(file);
                 var (text, values) = LegacySettingsImport.Merge(json, original.Text, file, Catalog.Entries.Where(entry => entry.File == file));
                 files[file] = (original, text);
                 count += values;
@@ -338,7 +354,7 @@
     {
         try
         {
-            Original = Manager.ReadConfig(ProfileId, Kind);
+            Original = ReadFile(Kind);
             Text = Original.Text;
             Message = "";
         }
@@ -349,7 +365,9 @@
     {
         try
         {
-            Original = Manager.SaveConfig(ProfileId, Kind, new(Text, Original.Version));
+            var next = new ConfigFile(Text, Original.Version);
+            Original = WriteTemplateConfig is { } save ? save(Kind, next) : Manager.SaveConfig(ProfileId, Kind, next);
+            drafts[Kind] = (Original, Original.Text);
             Message = "Configuration saved.";
             IsError = false;
         }
@@ -411,11 +429,11 @@
     {
         if (otherFiles.TryGetValue(file, out var cached))
             return cached;
-        try { return otherFiles[file] = Manager.ReadConfig(ProfileId, file).Text; }
+        try { return otherFiles[file] = ReadFile(file).Text; }
         catch (Exception exception) when (exception is ManagerException or IOException or UnauthorizedAccessException) { return ""; }
     }
 
-    private bool Matches(SettingEntry entry) => entry.File == Kind && EditionMatches(entry) && SearchMatches(entry);
+    private bool Matches(SettingEntry entry) => (!TemplateMode || !ProfileTemplateLibrary.IsHostSetting(entry)) && entry.File == Kind && EditionMatches(entry) && SearchMatches(entry);
     private bool EditionMatches(SettingEntry entry) => entry.Category != "SOTF" || SurvivalOfTheFittest;
     private bool SearchMatches(SettingEntry entry) => Search.Trim() is not { Length: > 0 } query ||
         new[] { entry.Property, SettingTitle(entry.Property), entry.Category, entry.Key, entry.Section }

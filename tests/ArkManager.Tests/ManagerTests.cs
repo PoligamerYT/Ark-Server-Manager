@@ -1,4 +1,7 @@
 using System.IO.Compression;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using ArkManager.Core;
 using ArkManager.Infrastructure;
 using ArkManager.Web;
@@ -9,6 +12,318 @@ namespace ArkManager.Tests;
 public sealed class ManagerTests : IDisposable
 {
     private readonly string directory = Path.Combine(Path.GetTempPath(), "ark-manager-tests-" + Guid.NewGuid().ToString("N"));
+
+
+    [Fact]
+    public void PrivateTemplatesWithoutShareableOverridesCanIncludeOnlyMods()
+    {
+        var (manager, storage) = Create();
+        var library = new ProfileTemplateLibrary(storage, manager, new ScheduleStore(storage, manager));
+        var source = manager.Save(new() { Name = "Default template" });
+        var config = manager.ReadConfig(source.Id, "GameUserSettings");
+        manager.SaveConfig(source.Id, "GameUserSettings", config with
+        {
+            Text = "[ServerSettings]\nServerPassword=private\nActiveMods=100,200\n"
+        });
+        library.SavePrivate(source.Id, "Defaults");
+        var key = library.List().Single(item => item.CommunityId is null).Key;
+
+        var defaults = library.Publication(key, false);
+        Assert.Equal(CommunityPreset.EmptyPackage, defaults.Package);
+        Assert.Empty(defaults.Mods);
+        Assert.Empty(CommunityPreset.NewProfileFiles(defaults.Package));
+
+        var modsOnly = library.Publication(key, true);
+        Assert.Equal(CommunityPreset.EmptyPackage, modsOnly.Package);
+        var notes = CommunityModList.Read(CommunityModList.Attach("Load order", modsOnly.Mods, noOverrides: true));
+        Assert.Equal("Load order", notes.Notes);
+        Assert.True(notes.NoOverrides);
+        Assert.Equal(new[] { "100", "200" }, notes.Mods);
+        library.Install(new string('a', 32), "1", "Mods only", modsOnly.Package, notes.Mods);
+        var installed = library.Open(library.List().Single(item => item.CommunityId == new string('a', 32)).Key);
+        Assert.Equal("100,200", IniDocument.Get(installed.Files["GameUserSettings"], "ServerSettings", "ActiveMods"));
+
+        var target = manager.Save(new() { Name = "Existing server" });
+        var original = manager.ReadConfig(target.Id, "GameUserSettings");
+        manager.SaveConfig(target.Id, "GameUserSettings", original with { Text = "[ServerSettings]\nXPMultiplier=7\n" });
+        var preview = CommunityPreset.Preview(manager, target.Id, "fixture", "1", modsOnly.Package,
+            CommunityPreset.Hash(modsOnly.Package), notes.Mods);
+        Assert.Collection(preview.Differences, setting => Assert.Equal(CommunityPreset.ModSelection, setting.Index));
+        CommunityPreset.Apply(manager, preview, new HashSet<int> { CommunityPreset.ModSelection });
+        var applied = manager.ReadConfig(target.Id, "GameUserSettings").Text;
+        Assert.Equal("7", IniDocument.Get(applied, "ServerSettings", "XPMultiplier"));
+        Assert.Equal("100,200", IniDocument.Get(applied, "ServerSettings", "ActiveMods"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CommunityDownloadOnlyRemovesCarrierForMatchingNoOverrideRelease(bool noOverrides)
+    {
+        var notes = CommunityModList.Attach("Release notes", [], noOverrides);
+        using var handler = new CommunityDownloadFixture(notes);
+        using var client = new HttpClient(handler);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var cloud = new CommunityCloud(client, new ConfigurationBuilder().Build(), cache);
+        var item = await cloud.Download(new string('a', 32), "1", true, CancellationToken.None);
+        var expected = noOverrides ? CommunityPreset.EmptyPackage : CommunityPreset.EmptyPackageCarrier;
+        Assert.Equal(expected, item.Package);
+        Assert.Equal(CommunityPreset.Hash(expected), item.Hash);
+        Assert.Equal(new[] { "download", "detail" }, handler.Actions);
+    }
+
+    private sealed class CommunityDownloadFixture(string notes) : HttpMessageHandler
+    {
+        public List<string> Actions { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var wrapper = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            using var body = JsonDocument.Parse(wrapper.GetProperty("body").GetString()!);
+            var action = body.RootElement.GetProperty("action").GetString()!;
+            Actions.Add(action);
+            var package = CommunityPreset.EmptyPackageCarrier;
+            var hash = CommunityPreset.Hash(package);
+            object response = action switch
+            {
+                "download" => new { package, hash, version = "1" },
+                "detail" => new { versions = new[] { new { version = "1", changelog = notes, hash } } },
+                _ => throw new InvalidOperationException(action)
+            };
+            return new HttpResponseMessage(System.Net.HttpStatusCode.Created)
+            {
+                Content = JsonContent.Create(new { responseStatusCode = 200, responseBody = JsonSerializer.Serialize(response) })
+            };
+        }
+    }
+
+    [Fact]
+    public async Task PlannedTekWrapperInstallWaitsForServerFilesAndCanBeCleared()
+    {
+        var (manager, _) = Create();
+        var profile = manager.Save(new ServerProfile { TekWrapperInstallPending = true });
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        using var http = new HttpClient(new RejectUnexpectedNetwork());
+        var installer = new TekWrapperInstaller(manager, new TekUpstreamReleases(http, cache), http);
+        await installer.InstallFromTemplateAsync(profile.Id, CancellationToken.None);
+        Assert.True(manager.Profile(profile.Id).TekWrapperInstallPending);
+        manager.ClearTekWrapperInstallRequest(profile.Id);
+        manager.Save(profile with { MaxPlayers = 25 });
+        Assert.False(manager.Profile(profile.Id).TekWrapperInstallPending);
+    }
+
+    private sealed class RejectUnexpectedNetwork : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("A template with missing server files must not start a download.");
+    }
+
+    [Fact]
+    public void PrivateTemplatesCanBeEditedAndRemovedAndOnlyTheirShareableValuesArePublished()
+    {
+        var (manager, storage) = Create();
+        var library = new ProfileTemplateLibrary(storage, manager, new ScheduleStore(storage, manager));
+        var source = manager.Save(new() { Name = "Private profile", MaxPlayers = 54 });
+        var original = manager.ReadConfig(source.Id, "GameUserSettings");
+        manager.SaveConfig(source.Id, "GameUserSettings", original with
+        {
+            Text = "[ServerSettings]\nXPMultiplier=2\nTamingSpeedMultiplier=4\nServerPassword=secret\n"
+        });
+        library.SavePrivate(source.Id, "Draft");
+        var key = library.List().Single(item => item.CommunityId is null).Key;
+        var editor = library.EditPrivate(key);
+        Assert.Contains("ServerPassword=secret", editor.Content.Files["GameUserSettings"]);
+        Assert.NotNull(editor.Content.Profile);
+        Assert.Equal("{\"v\":1,\"g\":\"ase\",\"s\":{\"3\":2,\"4\":4}}", library.Publication(key, false).Package);
+        Assert.Throws<ManagerException>(() => library.Publication("official:pve", true));
+        Assert.Throws<ManagerException>(() => library.RemovePrivate("official:pve", editor.Revision));
+
+        editor.Content.Files["GameUserSettings"] = "[ServerSettings]\nXPMultiplier=3\nTamingSpeedMultiplier=4\nServerPassword=new-secret\nActiveMods=123,456\n";
+        var profile = editor.Content.Profile! with { MaxPlayers = 77 };
+        library.UpdatePrivate(key, editor.Revision, "Published draft", profile, [], editor.Content.Files);
+        var edited = library.EditPrivate(key);
+        Assert.Equal("Published draft", edited.Content.Option.Name);
+        Assert.Equal(77, edited.Content.Profile!.MaxPlayers);
+        Assert.Equal("{\"v\":1,\"g\":\"ase\",\"s\":{\"3\":3,\"4\":4}}", library.Publication(key, false).Package);
+        Assert.Empty(library.Publication(key, false).Mods);
+        var publication = library.Publication(key, true);
+        Assert.Equal(new[] { "123", "456" }, publication.Mods);
+        var release = CommunityModList.Read(CommunityModList.Attach("Updated settings", publication.Mods));
+        Assert.Equal("Updated settings", release.Notes);
+        Assert.Equal(publication.Mods, release.Mods);
+        var official = CommunityPreset.NewProfileFiles(CommunityPreset.Baseline("pve"));
+        Assert.Null(IniDocument.Get(official["GameUserSettings"], "ServerSettings", "ActiveMods"));
+        var preview = CommunityPreset.Preview(manager, source.Id, new string('f', 32), "1",
+            publication.Package, CommunityPreset.Hash(publication.Package), release.Mods);
+        Assert.Contains(preview.Differences, value => value.Index == CommunityPreset.ModSelection);
+        var files = CommunityPreset.NewProfileFiles(publication.Package, release.Mods);
+        Assert.Equal("123,456", IniDocument.Get(files["GameUserSettings"], "ServerSettings", "ActiveMods"));
+        CommunityPreset.Apply(manager, preview, new HashSet<int> { CommunityPreset.ModSelection });
+        Assert.Equal("123,456", IniDocument.Get(manager.ReadConfig(source.Id, "GameUserSettings").Text, "ServerSettings", "ActiveMods"));
+        Assert.Throws<ManagerException>(() => library.RemovePrivate(key, editor.Revision));
+
+        library.RemovePrivate(key, edited.Revision);
+        Assert.Throws<ManagerException>(() => library.Open(key));
+        Assert.Equal(54, manager.Profile(source.Id).MaxPlayers);
+        Assert.Contains("ServerPassword=secret", manager.ReadConfig(source.Id, "GameUserSettings").Text);
+    }
+
+    [Fact]
+    public void ProfileTemplateLibraryPreservesFullPrivateSettingsAndInstallsCommunityVersions()
+    {
+        var (manager, storage) = Create();
+        var schedules = new ScheduleStore(storage, manager);
+        var library = new ProfileTemplateLibrary(storage, manager, schedules);
+        var source = manager.Save(new()
+        {
+            Name = "Template source", Map = "Ragnarok", MaxPlayers = 42, ImprintLimit = 50,
+            Priority = ServerPriority.AboveNormal, RetainBackups = 7, Recover = true,
+            GamePort = 4190, QueryPort = 4192, RconPort = 4195, CpuAffinityMask = "2", TekWrapperInstallPending = true
+        });
+        var configuration = new Dictionary<string, string>
+        {
+            ["GameUserSettings"] = "[ServerSettings]\nServerPassword=private example\nCustomSetting=example\n",
+            ["Game"] = "[Custom]\nRepeat=first\nRepeat=second\n",
+            ["Engine"] = "[Engine]\nUnknownSetting=keep\n"
+        };
+        foreach (var (kind, text) in configuration)
+            manager.SaveConfig(source.Id, kind, manager.ReadConfig(source.Id, kind) with { Text = text });
+        schedules.Create(source.Id, Operation.Backup, 120, DateTimeOffset.UtcNow.AddHours(1), null);
+        library.SavePrivate(source.Id, "Every profile setting");
+
+        var communityId = new string('a', 32);
+        library.Install(communityId, "2", "Community example", CommunityPreset.Baseline("pvp"));
+        library = new ProfileTemplateLibrary(storage, manager, schedules);
+        var options = library.List();
+        Assert.Equal(4, options.Count);
+        Assert.Equal(2, options.Count(option => option.CommunityId == CommunityPreset.Builtin));
+        Assert.Equal("False", IniDocument.Get(library.Open(options.Single(o => o.CommunityId == communityId).Key)
+            .Files["GameUserSettings"], "ServerSettings", "ServerPVE"));
+        var template = library.Open(options.Single(option => option.CommunityId is null).Key);
+        Assert.Equal("", template.Profile!.Directory);
+        Assert.Equal("", template.Profile.CpuAffinityMask);
+        Assert.Equal(7777, template.Profile.GamePort);
+        Assert.Equal("Ragnarok", template.Profile.Map);
+        Assert.True(template.InstallTekWrapper);
+        Assert.False(template.Profile.TekWrapperInstallPending);
+        var instance = ProfileTemplateLibrary.CopyToDraft(template.Profile, new ServerProfile { GamePort = 9020, QueryPort = 9024 });
+        Assert.Equal(9020, instance.GamePort);
+        Assert.Equal(9024, instance.QueryPort);
+        var clone = manager.Save(template.Profile! with { Id = Guid.NewGuid(), Directory = "", Name = "Template clone" }, template.Files);
+        schedules.CopyTemplateSchedules(clone.Id, template.Schedules);
+        foreach (var (kind, text) in configuration)
+            Assert.Equal(text, manager.ReadConfig(clone.Id, kind).Text);
+        Assert.Equal(42, clone.MaxPlayers);
+        var clonedSchedule = Assert.Single(schedules.List(clone.Id));
+        Assert.Equal(120, clonedSchedule.IntervalMinutes);
+        Assert.NotEqual(Assert.Single(template.Schedules).Id, clonedSchedule.Id);
+    }
+
+    [Fact]
+    public void UnsubscribingHidesBothOfficialVariantsAndPreventsHistoricalInstallsFromReturning()
+    {
+        var (manager, storage) = Create();
+        var schedules = new ScheduleStore(storage, manager);
+        var library = new ProfileTemplateLibrary(storage, manager, schedules);
+        var id = new string('a', 32);
+        var key = $"community:{id}:2";
+        var package = CommunityPreset.Baseline("pve");
+
+        library.Install(id, "2", "Community template", package);
+        library.SetSubscription(id, false);
+        library.SetSubscription(CommunityPreset.Builtin, false);
+        library = new ProfileTemplateLibrary(storage, manager, schedules);
+        library.Install(id, "3", "Community template", package);
+        Assert.Empty(library.List());
+        Assert.Throws<ManagerException>(() => library.Open(key));
+        Assert.Throws<ManagerException>(() => library.Open("official:pve"));
+        Assert.Throws<ManagerException>(() => library.Open("official:pvp"));
+
+        library.Install(id, "2", "Community template", package, subscribe: true);
+        library.SetSubscription(CommunityPreset.Builtin, true);
+        Assert.Equal(3, library.List().Count);
+        Assert.Equal(key, library.Open(key).Option.Key);
+    }
+
+    [Fact]
+    public void ProfileTemplateCreationDoesNotOverwriteExistingIniFiles()
+    {
+        var (manager, storage) = Create();
+        var profile = new ServerProfile();
+        var directory = storage.DefaultDirectory(profile.Id);
+        var configFolder = Path.Combine(directory, "ShooterGame", "Saved", "Config",
+            OperatingSystem.IsWindows() ? "WindowsServer" : "LinuxServer");
+        Directory.CreateDirectory(configFolder);
+        var conflicting = Path.Combine(configFolder, "GameUserSettings.ini");
+        File.WriteAllText(conflicting, "[ServerSettings]\nExisting=keep\n");
+        Assert.Throws<ManagerException>(() => manager.Save(profile, CommunityPreset.NewProfileFiles(CommunityPreset.Baseline("pve"))));
+        Assert.Empty(manager.Profiles());
+        Assert.Equal("[ServerSettings]\nExisting=keep\n", File.ReadAllText(conflicting));
+    }
+
+    [Fact]
+    public void CommunityBaselineIsCanonicalAndAvailableWithoutCloud()
+    {
+        var pve = CommunityPreset.Baseline("pve");
+        var pvp = CommunityPreset.Baseline("pvp");
+        Assert.Equal("builtin:official-baseline", CommunityPreset.Builtin);
+        Assert.Equal(1, CommunityPreset.Decode(pve)[0]);
+        Assert.Equal(0, CommunityPreset.Decode(pvp)[0]);
+        Assert.Equal(5, CommunityPreset.Decode(pve)[2]);
+        Assert.Equal(pve, CommunityPreset.Encode(CommunityPreset.Decode(pve)));
+        Assert.NotEqual(CommunityPreset.Hash(pve), CommunityPreset.Hash(pvp));
+        Assert.Equal(59, System.Text.Encoding.UTF8.GetByteCount(pve));
+    }
+
+    [Theory]
+    [InlineData("{\"v\":1,\"g\":\"asa\",\"s\":{\"0\":1}}")]
+    [InlineData("{\"v\":1,\"g\":\"ase\",\"s\":{\"0\":1,\"0\":0}}")]
+    [InlineData("{\"v\":1,\"g\":\"ase\",\"s\":{\"0\":2}}")]
+    [InlineData("{\"v\":1,\"g\":\"ase\",\"s\":{\"99\":1}}")]
+    [InlineData("{\"v\":1,\"g\":\"ase\",\"s\":{\"3\":1},\"ServerPassword\":\"secret\"}")]
+    [InlineData("{\"v\":1,\"g\":\"ase\",\"s\":{\"3\":\"2\\nServerPassword=secret\"}}")]
+    public void CommunityRejectsUnsafeOrAmbiguousPackages(string package) =>
+        Assert.Throws<ManagerException>(() => CommunityPreset.Decode(package));
+
+    [Fact]
+    public void CommunityBacksUpAndRestoresOnlyChangedSettingsAndPreservesSecrets()
+    {
+        var (manager, _) = Create();
+        var id = manager.Save(new()).Id;
+        var original = manager.ReadConfig(id, "GameUserSettings");
+        const string local = "[ServerSettings]\nServerPassword=local credential\nServerAdminPassword=private\nXPMultiplier=2\n";
+        manager.SaveConfig(id, "GameUserSettings", original with { Text = local });
+        var exported = CommunityPreset.Encode(CommunityPreset.Export(manager.ReadProfileTemplate(id).Files));
+        Assert.Equal("{\"v\":1,\"g\":\"ase\",\"s\":{\"3\":2}}", exported);
+
+        var package = CommunityPreset.Baseline("pve");
+        var hash = CommunityPreset.Hash(package);
+        var preview = CommunityPreset.Preview(manager, id, CommunityPreset.Builtin, CommunityPreset.BuiltinVersion, package, hash);
+        Assert.Throws<ManagerException>(() => CommunityPreset.Preview(manager, id, CommunityPreset.Builtin, "1", package, "incorrect"));
+        Assert.Throws<ManagerException>(() => CommunityPreset.Apply(manager, preview, new HashSet<int> { 999 }));
+        CommunityPreset.Apply(manager, preview, new HashSet<int> { 3 });
+        var applied = manager.ReadConfig(id, "GameUserSettings");
+        Assert.Equal("1", IniDocument.Get(applied.Text, "ServerSettings", "XPMultiplier"));
+        Assert.Equal("local credential", IniDocument.Get(applied.Text, "ServerSettings", "ServerPassword"));
+        Assert.Equal("private", IniDocument.Get(applied.Text, "ServerSettings", "ServerAdminPassword"));
+        Assert.Null(IniDocument.Get(applied.Text, "ServerSettings", "ServerPVE"));
+        var backup = Assert.IsType<DateTimeOffset>(manager.LatestWorkshopBackup(id));
+        Assert.Throws<ManagerException>(() => CommunityPreset.Apply(manager, preview, new HashSet<int> { 3 }));
+        var (reloaded, _) = Create();
+        Assert.Equal(backup, reloaded.LatestWorkshopBackup(id));
+        reloaded.RestoreWorkshopBackup(id, backup);
+        Assert.Equal(local, reloaded.ReadConfig(id, "GameUserSettings").Text);
+    }
+
+    [Fact]
+    public void CommunityRejectsIncompatibleLocalProfiles()
+    {
+        var (manager, _) = Create();
+        var id = manager.Save(new() { SurvivalOfTheFittest = true }).Id;
+        var package = CommunityPreset.Baseline("pve");
+        Assert.Throws<ManagerException>(() => CommunityPreset.Preview(manager, id, CommunityPreset.Builtin, "1",
+            package, CommunityPreset.Hash(package)));
+    }
 
     [Fact]
     public void ProfileDefaultsMatchObservedLegacyPorts()

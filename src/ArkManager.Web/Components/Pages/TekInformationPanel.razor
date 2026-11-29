@@ -38,6 +38,13 @@
     {
         <p>@NativeStatus(native)</p>
     }
+    @if (InstallPending)
+    {
+        <div class="actions">
+            <p role="status">@PageText["TEKWrapper is scheduled to install after the ARK server files are ready."]</p>
+            <button @onclick="CancelTemplateInstall" disabled="@Busy">@PageText["Cancel planned TEKWrapper installation"]</button>
+        </div>
+    }
     @if (Management.Managed is { } managed)
     {
         <p>@PageText["Managed version"] <strong>@managed.Version</strong></p>
@@ -111,13 +118,14 @@
     private TekUpstreamRelease? Upstream;
     private bool CheckingUpstream;
     private TekWrapperManagementStatus Management = new(null, 0);
-    private bool Busy;
+    private bool Busy, InstallPending;
     private string? OperationMessage;
     private string? OperationResult;
 
     protected override void OnInitialized()
     {
         var profile = Manager.Profile(ProfileId);
+        InstallPending = profile.TekWrapperInstallPending;
         if (profile.TekInformation is { } info)
         {
             Enabled = info.Enabled;
@@ -175,6 +183,12 @@
         return Version.TryParse(installed, out var current) && current < release.Version
             ? PageText.Format("Update TEKWrapper to {0}", release.Version) : PageText["Repair TEKWrapper"];
     }
+    private void CancelTemplateInstall() => Guard(() =>
+    {
+        Manager.ClearTekWrapperInstallRequest(ProfileId);
+        InstallPending = false;
+    });
+
     private async Task Install()
     {
         if (Busy || CheckingUpstream) return;
@@ -188,6 +202,7 @@
         try
         {
             Management = await TekInstaller.InstallAsync(ProfileId, release.Version.ToString(), CancellationToken.None);
+            InstallPending = Manager.Profile(ProfileId).TekWrapperInstallPending;
             Native = Manager.InspectTekNative(ProfileId);
             OperationResult = PageText.Format("TEKWrapper {0} installed and verified.", Management.Managed?.Version);
         }

@@ -50,18 +50,20 @@ public sealed class PortalText(ManagerOptions options, ILogger<PortalText> logge
 
     private static Dictionary<string, string[]> LoadExtraLabels()
     {
-        using var resource = typeof(PortalText).Assembly.GetManifestResourceStream("ArkManager.Web.PortalLocales.txt")
-            ?? throw new InvalidOperationException("Portal language resource is missing.");
-        using var reader = new StreamReader(resource);
         var labels = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        while (reader.ReadLine() is { } line)
+        foreach (var name in new[] { "PortalLocales.txt", "WorkshopLocales.txt" })
         {
-            if (string.IsNullOrWhiteSpace(line))
-                continue;
-            var columns = line.Split('|');
-            if (columns.Length is not (6 or 8))
-                throw new InvalidDataException("Portal language resource has an invalid translation row.");
-            labels.Add(columns[0], columns[1..]);
+            using var resource = typeof(PortalText).Assembly.GetManifestResourceStream("ArkManager.Web." + name)
+                ?? throw new InvalidOperationException("Portal language resource is missing.");
+            using var reader = new StreamReader(resource);
+            while (reader.ReadLine() is { } line)
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                var columns = line.Split('|');
+                if (columns.Length is not (6 or 8))
+                    throw new InvalidDataException("Portal language resource has an invalid translation row.");
+                labels[columns[0]] = columns[1..];
+            }
         }
         return labels;
     }

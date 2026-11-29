@@ -1,0 +1,20 @@
+{
+  "name": "ark-manager-community-workshop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "provision": "node provision.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "node-appwrite": "32.5.0",
+    "sharp": "0.35.5"
+  },
+  "devDependencies": {
+    "tar": "^8.0.2"
+  }
+}

@@ -8,6 +8,8 @@
     <link rel="icon" type="image/x-icon" href="@Assets["asm.ico"]" />
     <meta name="ark-editions" content="@(string.Join(' ', ThemeArtwork.Editions.Select(edition => edition.Id)))" />
     <script src="@Assets["theme.js"]"></script>
+    <script src="@Assets["community-images.js"]" defer></script>
+    <script src="@Assets["community-biography.js"]" defer></script>
     <ResourcePreloader />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["editions.css"]" />

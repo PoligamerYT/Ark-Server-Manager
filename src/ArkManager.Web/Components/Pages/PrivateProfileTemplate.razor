@@ -1,0 +1,290 @@
+@page "/community-workshop/private/{Key}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode InteractiveServer
+@using System.Globalization
+@inject ProfileTemplateLibrary Library
+@inject PortalText Labels
+
+<PageTitle>@Labels["Edit private template"] · ARK Server Manager</PageTitle>
+
+<main class="template-workspace" inert="@(!Interactive)" data-template-ready="@(Interactive ? "true" : "false")">
+    <header class="topbar">
+        <a href="/community-workshop?installed=1" data-enhance-nav="false">@Labels["Installed templates"]</a>
+        @if (Draft is not null)
+        { <button class="primary" @onclick="Save">@Labels["Save template changes"]</button> }
+    </header>
+    <h1>@Labels["Edit private template"]</h1>
+    @if (Notice is { } notice) { <p class="notice @(Error ? "error" : "")" role="status">@Labels[notice]</p> }
+    @if (Draft is { } draft)
+    {
+        <nav class="tabs" aria-label="@Labels["Template sections"]">
+            @foreach (var tab in Tabs)
+            {
+                <button class="@(Tab == tab ? "active" : "")" aria-current="@(Tab == tab ? "page" : null)" @onclick="() => ChangeTab(tab)">@Labels[tab]</button>
+            }
+        </nav>
+        @switch (Tab)
+        {
+            case "Administration":
+                <section class="panel">
+                    <div class="panel-heading"><h2>@Labels["Profile settings"]</h2></div>
+                    <div class="settings-grid profile-grid">
+                        <label class="wide">@Labels["Template name"]<input @bind="Name" maxlength="100" /></label>
+                        <ProfileSettingsFields Draft="draft" TemplateMode="true" />
+                    </div>
+                </section>
+                <form class="actions" method="post" action="/community-workshop/private-template">
+                    <AntiforgeryToken />
+                    <input name="template" type="hidden" value="@Key" />
+                    <input name="revision" type="hidden" value="@Revision" />
+                    <label class="switch"><input name="confirm" type="checkbox" value="1" required /> <span>@Labels["Confirm removal"]</span></label>
+                    <button class="danger" name="action" value="remove">@Labels["Remove private template"]</button>
+                </form>
+                break;
+            case "TEKWrapper":
+                <section class="panel">
+                    <div class="panel-heading"><h2>TEKWrapper</h2></div>
+                    <p role="status">@Labels[draft.SurvivalOfTheFittest ? "TEKWrapper supports Survival Evolved profiles only." :
+                        InstallTekWrapper ? "TEKWrapper will be installed for new servers." : "TEKWrapper will not be installed for new servers."]</p>
+                    <fieldset disabled="@draft.SurvivalOfTheFittest">
+                        <div class="settings-grid">
+                            <label class="switch wide"><input type="checkbox" @bind="InstallTekWrapper" /> @Labels["Install TEKWrapper after the ARK server files are ready"]</label>
+                            <label class="switch"><input type="checkbox" @bind="TekEnabled" /> @Labels["Include the information URL when launching"]</label>
+                            <label class="switch"><input type="checkbox" @bind="TekPublish" /> @Labels["Publish information from this manager"]</label>
+                            <label class="wide">@Labels["External metadata URL"]<input type="url" @bind="TekUrl" maxlength="2048" /></label>
+                            <label class="wide">@Labels["TEK information JSON"]<textarea class="editor mono" @bind="TekJson"></textarea></label>
+                        </div>
+                    </fieldset>
+                </section>
+                break;
+            case "Configuration":
+                <ConfigurationEditor @ref="ConfigEditor" ProfileId="draft.Id" CanEdit="true"
+                    SurvivalOfTheFittest="draft.SurvivalOfTheFittest" ReadTemplateConfig="ReadConfiguration" WriteTemplateConfig="SaveConfiguration" />
+                break;
+            case "Mods":
+                <section class="panel">
+                    <div class="panel-heading"><h2>@Labels["Workshop mods"]</h2></div>
+                    <div class="form-stack">
+                        <label>@Labels["Workshop IDs"]<input @bind="ModIds" @bind:event="oninput" placeholder="@Labels["Comma-separated IDs, first loaded first"]" /></label>
+                        @if (ParsedMods.Count > 0)
+                        {
+                            <details>
+                                <summary>@Labels["Edit load order"]</summary>
+                                <ol class="workshop-results">
+                                    @for (var index = 0; index < ParsedMods.Count; index++)
+                                    {
+                                        var position = index;
+                                        var id = ParsedMods[position];
+                                        <li @key="id"><span>@id</span>
+                                            <button disabled="@(position == 0)" @onclick="() => MoveMod(position, -1)" aria-label="@Labels.Format("Move {0} up", id)">↑</button>
+                                            <button disabled="@(position == ParsedMods.Count - 1)" @onclick="() => MoveMod(position, 1)" aria-label="@Labels.Format("Move {0} down", id)">↓</button>
+                                            <button @onclick="() => RemoveMod(position)" aria-label="@Labels.Format("Remove {0}", id)">@Labels["Remove"]</button>
+                                        </li>
+                                    }
+                                </ol>
+                            </details>
+                        }
+                    </div>
+                </section>
+                <WorkshopBrowser CanEdit="true" GameAppId="draft.GameAppId" DraftIds="ParsedMods" AddItem="AddMod" />
+                break;
+            case "Scheduler":
+                <section class="panel">
+                    <div class="panel-heading">
+                        <h2>@Labels["Scheduler"]</h2>
+                        <button @onclick="() => Schedules.Add(new ScheduleDraft())">@Labels["Add schedule"]</button>
+                    </div>
+                    @if (Schedules.Count == 0) { <p>@Labels["No schedules yet"]</p> }
+                    @foreach (var task in Schedules)
+                    {
+                        <details @key="task">
+                            <summary>@Labels[task.Operation.ToString()] · @task.Next.ToString("g", CultureInfo.CurrentCulture)</summary>
+                            <div class="settings-grid">
+                                <label>@Labels["Operation"]<select @bind="task.Operation">
+                                    @foreach (var operation in Operations) { <option value="@operation">@Labels[operation.ToString()]</option> }
+                                </select></label>
+                                <label>@Labels["Next run (UTC)"]<input type="datetime-local" @bind="task.Next" /></label>
+                                <label class="switch"><input type="checkbox" @bind="task.IsPaused" /> @Labels["Paused"]</label>
+                                <label class="switch"><input type="checkbox" @bind="task.Weekly" /> @Labels["Weekly schedule"]</label>
+                                @if (task.Weekly)
+                                {
+                                    <label>@Labels["Local time"]<input type="time" @bind="task.LocalTime" /></label>
+                                    <label>@Labels["Time zone"]<select @bind="task.TimeZoneId">
+                                        @foreach (var zone in TimeZoneInfo.GetSystemTimeZones()) { <option value="@zone.Id">@zone.DisplayName</option> }
+                                    </select></label>
+                                    <div class="actions wide">
+                                        @foreach (var day in Enum.GetValues<DayOfWeek>())
+                                        {
+                                            <label class="switch">
+                                                <input type="checkbox" checked="@task.Days.Contains(day)" @onchange="args => task.SetDay(day, args.Value is true)" />
+                                                @PortalText.DayName(day)
+                                            </label>
+                                        }
+                                    </div>
+                                }
+                                else { <label>@Labels["Repeat interval (minutes)"]<input type="number" min="1" max="525600" @bind="task.Interval" /></label> }
+                                @if (task.Operation == Operation.Announce) { <label class="wide">@Labels["Message"]<input @bind="task.Message" maxlength="1000" /></label> }
+                                <button @onclick="() => Schedules.Remove(task)">@Labels["Remove"]</button>
+                            </div>
+                        </details>
+                    }
+                </section>
+                break;
+        }
+    }
+</main>
+
+@code {
+    [Parameter] public string Key { get; set; } = "";
+    private static readonly string[] Tabs = ["Administration", "Configuration", "Mods", "Scheduler", "TEKWrapper"];
+    private static readonly Operation[] Operations = [Operation.Backup, Operation.Restart, Operation.Update, Operation.Announce,
+        Operation.Start, Operation.Stop, Operation.InstallMods, Operation.UpdateAndRestart, Operation.BackupAndRestart, Operation.CheckUpdate,
+        Operation.RestartIfRunning, Operation.StopAndUpdate, Operation.ShutdownUpdateRestart, Operation.BackupLive];
+    private ServerProfile? Draft;
+    private ConfigurationEditor? ConfigEditor;
+    private Dictionary<string, string> Files = [];
+    private List<ScheduleDraft> Schedules = [];
+    private string? Notice;
+    private bool Error, Interactive, InstallTekWrapper;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        Interactive = true;
+        StateHasChanged();
+    }
+
+    private string Tab = "Administration", Name = "", Revision = "", ModIds = "", LoadedKey = "";
+    private TekMetadataOptions Tek => Draft?.TekInformation ?? new();
+    private bool TekEnabled { get => Tek.Enabled; set => Draft!.TekInformation = Tek with { Enabled = value }; }
+    private bool TekPublish { get => Tek.Publish; set => Draft!.TekInformation = Tek with { Publish = value }; }
+    private string? TekUrl { get => Tek.InformationUrl; set => Draft!.TekInformation = Tek with { InformationUrl = value }; }
+    private string? TekJson { get => Tek.Json; set => Draft!.TekInformation = Tek with { Json = value }; }
+
+    protected override void OnParametersSet()
+    {
+        if (LoadedKey == Key) return;
+        LoadedKey = Key;
+        Run(() =>
+        {
+            var template = Library.EditPrivate(Key);
+            Draft = template.Content.Profile;
+            Name = template.Content.Option.Name;
+            Revision = template.Revision;
+            Files = template.Content.Files;
+            InstallTekWrapper = template.Content.InstallTekWrapper;
+            Schedules = template.Content.Schedules.Select(task => new ScheduleDraft(task)).ToList();
+            UpdateModText();
+        });
+    }
+
+    private void ChangeTab(string tab)
+    {
+        if (tab == Tab) return;
+        Run(() =>
+        {
+            FlushFields();
+            ConfigEditor = null;
+            Tab = tab;
+            if (Tab == "Mods") UpdateModText();
+        });
+    }
+
+    private void FlushFields()
+    {
+        if (Tab == "Configuration" && ConfigEditor is not null)
+            foreach (var (kind, config) in ConfigEditor.TemplateDrafts())
+                Files[kind] = config;
+        if (Tab == "Mods")
+            Files["GameUserSettings"] = IniDocument.Set(ReadConfiguration("GameUserSettings").Text,
+                "ServerSettings", "ActiveMods", string.IsNullOrWhiteSpace(ModIds) ? null : string.Join(",", WorkshopInstaller.Parse(ModIds)));
+    }
+
+    private ConfigFile ReadConfiguration(string kind)
+    {
+        var text = Files.GetValueOrDefault(kind) ?? "";
+        return new(text, IniDocument.Version(text));
+    }
+
+    private ConfigFile SaveConfiguration(string kind, ConfigFile config)
+    {
+        FlushFields();
+        Files[kind] = config.Text;
+        Persist();
+        return ReadConfiguration(kind);
+    }
+
+    private void Save() => Run(() =>
+    {
+        FlushFields();
+        Persist();
+        Notice = "Private template saved.";
+    });
+
+    private void Persist()
+    {
+        if (Draft is null) return;
+        Library.UpdatePrivate(Key, Revision, Name, Draft, Schedules.Select(task => task.ToTemplate()).ToArray(), Files,
+            InstallTekWrapper && !Draft.SurvivalOfTheFittest);
+        Revision = Library.EditPrivate(Key).Revision;
+    }
+
+    private IReadOnlyList<string> ParsedMods
+    {
+        get
+        {
+            try { return WorkshopInstaller.Parse(ModIds); }
+            catch (ManagerException) { return []; }
+        }
+    }
+
+    private void UpdateModText() => ModIds = IniDocument.Get(ReadConfiguration("GameUserSettings").Text, "ServerSettings", "ActiveMods") ?? "";
+    private void AddMod(string id) => Run(() =>
+    {
+        var mods = WorkshopInstaller.Parse(ModIds).Append(id);
+        ModIds = string.Join(",", WorkshopInstaller.Parse(string.Join(",", mods)));
+    });
+    private void RemoveMod(int index) => ModIds = string.Join(",", ParsedMods.Where((_, position) => index != position));
+    private void MoveMod(int index, int offset)
+    {
+        var mods = ParsedMods.ToArray();
+        (mods[index], mods[index + offset]) = (mods[index + offset], mods[index]);
+        ModIds = string.Join(",", mods);
+    }
+
+    private void Run(Action action)
+    {
+        try { Notice = null; Error = false; action(); }
+        catch (Exception exception) { Notice = ServerManager.Error(exception); Error = true; }
+    }
+
+    private sealed class ScheduleDraft
+    {
+        public ScheduleDraft() { }
+        public ScheduleDraft(Schedule task)
+        {
+            Operation = task.Operation;
+            Interval = task.IntervalMinutes;
+            Next = task.NextRun.UtcDateTime;
+            Message = task.Message;
+            Weekly = task.Weekdays is { Length: > 0 };
+            Days.UnionWith(task.Weekdays ?? []);
+            LocalTime = task.LocalTime ?? LocalTime;
+            TimeZoneId = task.TimeZoneId ?? TimeZoneId;
+            IsPaused = task.IsPaused;
+        }
+
+        public Operation Operation { get; set; } = Operation.Backup;
+        public int Interval { get; set; } = 60;
+        public DateTime Next { get; set; } = DateTime.UtcNow.AddHours(1);
+        public bool Weekly { get; set; }
+        public bool IsPaused { get; set; }
+        public HashSet<DayOfWeek> Days { get; } = [];
+        public TimeOnly LocalTime { get; set; } = new(3, 0);
+        public string TimeZoneId { get; set; } = TimeZoneInfo.Local.Id;
+        public string? Message { get; set; }
+        public void SetDay(DayOfWeek day, bool selected) { if (selected) Days.Add(day); else Days.Remove(day); }
+        public TemplateSchedule ToTemplate() => new(Operation, Interval, new DateTimeOffset(DateTime.SpecifyKind(Next, DateTimeKind.Utc)),
+            Message, Weekly ? Days.Order().ToArray() : null, Weekly ? LocalTime : null, Weekly ? TimeZoneId : null, IsPaused);
+    }
+}

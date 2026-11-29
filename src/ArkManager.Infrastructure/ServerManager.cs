@@ -61,7 +61,31 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
 
     public void TekActivity(Guid id, string message) => Report(id, message);
 
-    public ServerProfile Save(ServerProfile profile)
+    public void ClearTekWrapperInstallRequest(Guid id)
+    {
+        lock (gate)
+        {
+            var profiles = LoadProfiles();
+            if (profiles.SingleOrDefault(profile => profile.Id == id) is not { TekWrapperInstallPending: true } profile)
+                return;
+            profile.TekWrapperInstallPending = false;
+            Storage.Save(ProfilesPath, profiles);
+        }
+    }
+
+    public (ServerProfile Profile, Dictionary<string, string> Files) ReadProfileTemplate(Guid id)
+    {
+        lock (gate)
+        {
+            var profile = Profile(id);
+            var files = new[] { "Game", "GameUserSettings", "Engine" }.ToDictionary(kind => kind, kind => ReadConfig(id, kind).Text);
+            return (profile, files);
+        }
+    }
+
+    public ServerProfile Save(ServerProfile profile) => Save(profile, null);
+
+    public ServerProfile Save(ServerProfile profile, IReadOnlyDictionary<string, string>? templateFiles)
     {
         profile = profile with { };
         profile.Validate();
@@ -72,6 +96,8 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         {
             var all = LoadProfiles();
             var old = all.SingleOrDefault(item => item.Id == profile.Id);
+            if (old is not null && templateFiles is not null)
+                throw new ManagerException("Profile templates can only initialize new profiles.");
             ValidateSharedTekInformation(profile, all);
             EnsureIdle(profile.Id);
             if (old is not null)
@@ -81,12 +107,16 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                     throw new ManagerException("This profile has changed. Reselect the profile before saving.");
                 profile.Revision = old.Revision + 1;
                 profile.StartRequested = old.StartRequested;
+                profile.TekWrapperInstallPending = old.TekWrapperInstallPending;
             }
             else
             {
                 profile.Revision = 1;
                 profile.StartRequested = false;
             }
+
+            if (profile.TekWrapperInstallPending && profile.SurvivalOfTheFittest)
+                throw new ManagerException("TEKWrapper supports Survival Evolved profiles only.");
 
             profile.Directory = storage.ServerDirectory(string.IsNullOrWhiteSpace(profile.Directory)
                 ? storage.DefaultDirectory(profile.Id) : profile.Directory);
@@ -102,7 +132,30 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 all.Add(profile);
             else
                 all[all.IndexOf(old)] = profile;
-            Storage.Save(ProfilesPath, all);
+            var files = templateFiles?.Where(entry => entry.Value.Length > 0).Select(entry =>
+            {
+                var path = IniPath(profile, entry.Key);
+                if (entry.Value.Length > 2_000_000 || entry.Value.Contains('\0') || File.Exists(path))
+                    throw new ManagerException("Choose a directory without conflicting configuration files or create the profile without a template.");
+                if (entry.Key == "GameUserSettings")
+                    WorkshopInstaller.Parse(IniDocument.Get(entry.Value, "ServerSettings", "ActiveMods"));
+                return (Path: path, Text: entry.Value);
+            }).ToArray() ?? [];
+            var written = new List<string>();
+            try
+            {
+                foreach (var file in files)
+                {
+                    Storage.Write(file.Path, file.Text);
+                    written.Add(file.Path);
+                }
+                Storage.Save(ProfilesPath, all);
+            }
+            catch
+            {
+                foreach (var file in written) File.Delete(file);
+                throw;
+            }
             return profile;
         }
     }
@@ -129,7 +182,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             var configs = new[] { "Game", "GameUserSettings", "Engine" }
                 .Select(kind => (Kind: kind, Text: ReadConfig(id, kind).Text)).ToArray();
             var duplicate = source with { Id = Guid.NewGuid(), Name = name, Directory = "", Revision = 0,
-                StartRequested = false, AutoStart = false, TekInformation = null };
+                StartRequested = false, AutoStart = false, TekInformation = null, TekWrapperInstallPending = false };
             duplicate.Validate();
             duplicate.Directory = storage.ServerDirectory(storage.DefaultDirectory(duplicate.Id));
             if (Directory.Exists(duplicate.Directory) || File.Exists(duplicate.Directory))
@@ -744,7 +797,8 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         }
     }
 
-    public void SaveConfigurationBatch(IReadOnlyList<ConfigurationChange> changes, IReadOnlyList<ProfileAutomationChange>? automation = null)
+    public void SaveConfigurationBatch(IReadOnlyList<ConfigurationChange> changes, IReadOnlyList<ProfileAutomationChange>? automation = null,
+        bool workshopBackup = false)
     {
         automation ??= [];
         var ids = changes.Select(change => change.ProfileId).Concat(automation.Select(change => change.ProfileId)).Distinct().ToArray();
@@ -773,9 +827,21 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             var prepared = changes.Select(change =>
             {
                 var path = PrepareConfigSave(change.ProfileId, change.Kind, change.Draft);
-                return (Path: path, change.Draft.Text, Previous: File.Exists(path) ? File.ReadAllText(path) : null,
+                return (Change: change, Path: path, change.Draft.Text, Previous: File.Exists(path) ? File.ReadAllText(path) : null,
                     Encoding: ExistingEncoding(path));
             }).ToArray();
+            if (workshopBackup)
+            {
+                var timestamp = DateTimeOffset.UtcNow;
+                foreach (var group in prepared.GroupBy(item => item.Change.ProfileId))
+                {
+                    var directory = WorkshopBackupDirectory(group.Key);
+                    Directory.CreateDirectory(directory);
+                    var snapshot = new WorkshopConfigBackup(timestamp, group.Select(item =>
+                        new WorkshopConfigEntry(item.Change.Kind, item.Previous, IniDocument.Version(item.Text))).ToArray());
+                    Storage.Save(Storage.SafePath(Path.Combine(directory, $"{timestamp:yyyyMMddHHmmssfffffff}-{Guid.NewGuid():N}.json")), snapshot);
+                }
+            }
             var written = 0;
             try
             {
@@ -803,9 +869,53 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 throw;
             }
             foreach (var id in ids)
-                Report(id, "Synchronized settings from another profile.");
+                Report(id, workshopBackup ? "Applied a Workshop template and backed up replaced settings." : "Synchronized settings from another profile.");
         }
     }
+
+    public DateTimeOffset? LatestWorkshopBackup(Guid id)
+    {
+        lock (gate)
+        {
+            _ = Profile(id);
+            var backup = ReadLatestWorkshopBackup(id);
+            return backup is not null && backup.Files.All(file => ReadConfig(id, file.Kind).Version == file.AppliedVersion)
+                ? backup.Timestamp : null;
+        }
+    }
+
+    public void RestoreWorkshopBackup(Guid id, DateTimeOffset timestamp)
+    {
+        lock (gate)
+        {
+            var backup = ReadLatestWorkshopBackup(id);
+            if (backup is null || backup.Timestamp != timestamp)
+                throw new ManagerException("The Workshop backup changed. Reload the server selection.");
+            var changes = backup.Files.Select(file =>
+            {
+                var current = ReadConfig(id, file.Kind);
+                if (current.Version != file.AppliedVersion)
+                    throw new ManagerException("Settings changed since this backup. Keep your newer settings or restore manually.");
+                return new ConfigurationChange(id, file.Kind, new(file.Previous ?? "", current.Version));
+            }).ToArray();
+            SaveConfigurationBatch(changes);
+            Report(id, "Restored settings from a Workshop backup.");
+        }
+    }
+
+    private string WorkshopBackupDirectory(Guid id) =>
+        Storage.SafePath(Path.Combine(storage.Data, "workshop", "config-backups", id.ToString("N")));
+
+    private WorkshopConfigBackup? ReadLatestWorkshopBackup(Guid id)
+    {
+        var directory = WorkshopBackupDirectory(id);
+        if (!Directory.Exists(directory)) return null;
+        var path = Directory.EnumerateFiles(directory, "*.json").OrderDescending(StringComparer.Ordinal).FirstOrDefault();
+        return path is null ? null : Storage.Read<WorkshopConfigBackup>(Storage.SafePath(path));
+    }
+
+    private sealed record WorkshopConfigBackup(DateTimeOffset Timestamp, WorkshopConfigEntry[] Files);
+    private sealed record WorkshopConfigEntry(string Kind, string? Previous, string AppliedVersion);
 
     private string PrepareConfigSave(Guid id, string kind, ConfigFile file)
     {
@@ -1152,6 +1262,8 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         var executable = Executable(profile);
         if (!File.Exists(executable))
             throw new ManagerException("Install the dedicated server first.");
+        if (profile.TekWrapperInstallPending)
+            throw new ManagerException("Finish or cancel the planned TEKWrapper installation in the TEKWrapper tab before starting this server.");
         var cluster = profile.ClusterId.Length > 0 ? storage.Cluster(profile.ClusterId) : null;
         if (cluster is not null)
             Directory.CreateDirectory(cluster);

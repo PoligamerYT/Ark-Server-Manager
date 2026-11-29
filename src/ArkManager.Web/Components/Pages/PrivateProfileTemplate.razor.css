@@ -1,0 +1,4 @@
+.template-workspace { width: min(100% - 2rem, 72rem); margin: 0 auto; padding-block: 1rem 3rem; }
+.template-workspace .topbar { justify-content: space-between; }
+.template-workspace .tabs { margin-bottom: 1rem; }
+.template-workspace .panel { margin-bottom: 1rem; }

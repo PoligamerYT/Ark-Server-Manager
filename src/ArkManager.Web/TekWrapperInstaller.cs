@@ -21,19 +21,38 @@ public sealed class TekWrapperInstaller(ServerManager manager, TekUpstreamReleas
             ? "An interrupted TEKWrapper operation is available for recovery." : null);
     }
 
-    public async Task<TekWrapperManagementStatus> InstallAsync(Guid id, string expectedVersion,
-        CancellationToken token)
+    public Task<TekWrapperManagementStatus> InstallAsync(Guid id, string expectedVersion, CancellationToken token)
     {
         if (!Version.TryParse(expectedVersion, out var requested) || requested.Build < 0)
             throw new ManagerException("Select a valid TEKWrapper release version.");
+        return InstallCoreAsync(id, requested, false, token);
+    }
+
+    internal async Task InstallFromTemplateAsync(Guid id, CancellationToken token)
+    {
+        if (!manager.Profile(id).TekWrapperInstallPending || manager.Status(id).State != "Stopped") return;
+        var native = manager.InspectTekNative(id);
+        if (native.Condition == TekNativeCondition.Official)
+        {
+            manager.ClearTekWrapperInstallRequest(id);
+            return;
+        }
+        if (!native.Supported || !native.LibraryPresent)
+            throw new ManagerException("The ARK server files do not yet support a TEKWrapper installation.");
+        await InstallCoreAsync(id, null, true, token);
+    }
+
+    private async Task<TekWrapperManagementStatus> InstallCoreAsync(Guid id, Version? requested, bool fromTemplate, CancellationToken token)
+    {
         await gate.WaitAsync(token);
         try
         {
+            if (fromTemplate && !manager.Profile(id).TekWrapperInstallPending) return Status(id);
             RequireNoPendingRecovery(StateRoot(id));
             var native = manager.InspectTekNative(id);
             RequireInstallable(native);
             var release = await releases.LatestAsync(token, forceRefresh: true);
-            if (release.Version != requested)
+            if (requested is not null && release.Version != requested)
                 throw new ManagerException("The latest official TEKWrapper release changed. Check again before installing.");
             var assetName = OperatingSystem.IsWindows() ? "steam_api64.dll" : "libsteam_api.so";
             var asset = release.Assets.SingleOrDefault(item => item.Name == assetName)
@@ -51,6 +70,7 @@ public sealed class TekWrapperInstaller(ServerManager manager, TekUpstreamReleas
 
                 var status = manager.MutateTek(id, (profile, root, stateRoot) =>
                 {
+                    if (fromTemplate && !profile.TekWrapperInstallPending) return Status(id);
                     var paths = TekWrapperRecovery.Paths(root);
                     var previous = ReadState(stateRoot);
                     var current = manager.InspectTekNative(id);
@@ -106,6 +126,7 @@ public sealed class TekWrapperInstaller(ServerManager manager, TekUpstreamReleas
                         throw;
                     }
                 });
+                manager.ClearTekWrapperInstallRequest(id);
                 return status;
             }
             finally

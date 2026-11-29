@@ -7,10 +7,12 @@
 @inject ServerManager Manager
 @inject ScheduleStore Schedules
 @inject ManagerOptions Options
-@inject Storage ProfileStorage
 @inject SteamTools Steam
 @inject SteamQuery Query
 @inject WorkshopMetadata Workshop
+@inject ProfileTemplateLibrary Templates
+@inject CommunityState Community
+@inject CommunityCloud CommunityCloud
 @inject IHostApplicationLifetime Lifetime
 @inject IJSRuntime JS
 @inject PortalText Language
@@ -38,6 +40,7 @@
         </div>
         <button class="import-link" @onclick="OpenImport"><span class="rail-symbol" aria-hidden="true">↓</span> @Language["Import server"]</button>
         <button class="import-link" @onclick="OpenMonitor"><span class="rail-symbol" aria-hidden="true">▤</span> @Language["Server monitor"]</button>
+        <a class="import-link" href="/community-workshop" data-enhance-nav="false"><span class="rail-symbol" aria-hidden="true">◇</span> @PageText["Community Workshop"]</a>
         <div class="rail-bottom">
             <button class="import-link" @onclick="OpenSettings"><span class="rail-symbol" aria-hidden="true">⚙</span> @Language["Manager settings"]</button>
             <div class="connection"><span class="dot online"></span><div>@Language["Manager connected"]<small>@(OperatingSystem.IsWindows() ? "Windows" : "Linux") host</small></div></div>
@@ -48,7 +51,7 @@
         <header class="topbar">
             <span class="breadcrumb">@Language["Workspace"] <span aria-hidden="true">/</span> @Language[Tab is "Manager settings" or "Server monitor" ? Tab : "Servers"]</span>
             <div class="actions">
-                <button class="icon-button" title="@Language["Switch theme"]" aria-label="@Language["Switch theme"]" @onclick="ToggleTheme"><span aria-hidden="true">◐</span></button>
+                <button class="icon-button theme-mode-toggle" title="@Language["Switch theme"]" aria-label="@Language["Switch theme"]" @onclick="ToggleTheme"><span aria-hidden="true">◐</span></button>
                 <form method="post" action="/logout"><AntiforgeryToken /><button type="submit">@Language["Sign out"]</button></form>
             </div>
         </header>
@@ -214,73 +217,27 @@
                                 <div class="panel-heading"><div><h2>@PageText["Profile settings"]</h2><p>@PageText["Installation, networking and automatic management."]</p></div></div>
                                 <fieldset disabled="@(Busy || Running)">
                                     <div class="settings-grid profile-grid">
-                                        <label>@Language["Profile name"]<input @bind="Draft.Name" maxlength="100" /></label>
-                                        <label>@PageText["Server map"]<input list="ark-maps" @bind="Draft.Map" /></label>
-                                        <datalist id="ark-maps">@foreach (var map in Maps) { <option value="@map"></option> }</datalist>
-                                        <label>@PageText["Workshop map ID"]<input inputmode="numeric" @bind="Draft.MapWorkshopId" /></label>
-                                        <label>@PageText["Total conversion ID"]<input inputmode="numeric" @bind="Draft.TotalConversionId" /></label>
-                                        <label>@PageText["Procedural world name"]<input @bind="Draft.ProceduralMapName" placeholder="@PageText["Optional"]" /></label>
-                                        <label>@PageText["Process priority"]
-                                            <select @bind="Draft.Priority">
-                                                @foreach (var priority in Enum.GetValues<ServerPriority>())
-                                                { <option value="@priority">@priority</option> }
-                                            </select>
-                                        </label>
-                                        <label>@PageText["CPU affinity mask"]<input @bind="Draft.CpuAffinityMask" placeholder="@PageText["Hexadecimal, blank for all available CPUs"]" /></label>
-                                        <label class="wide">@UiText["Installation directory"]<input @bind="Draft.Directory" placeholder="@PageText["Use the default directory for this profile"]" /></label>
-                                        @if (ProfileStorage.AllowedServerExecutables.Count > 0 || !string.IsNullOrEmpty(Draft.ExecutableOverride))
+                                        @if (Selected is null)
                                         {
-                                            <label class="wide">@PageText["Server executable"]
-                                                <select @bind="Draft.ExecutableOverride">
-                                                    <option value="">@PageText["Default ARK executable"]</option>
-                                                    @if (!string.IsNullOrEmpty(Draft.ExecutableOverride) && !ProfileStorage.AllowedServerExecutables.Contains(Draft.ExecutableOverride))
-                                                    {
-                                                        <option value="@Draft.ExecutableOverride" disabled>@Draft.ExecutableOverride (unavailable)</option>
-                                                    }
-                                                    @foreach (var path in ProfileStorage.AllowedServerExecutables)
-                                                    {
-                                                        <option value="@path">@path</option>
-                                                    }
-                                                </select>
-                                            </label>
+                                            <div class="wide">
+                                                <label>@PageText["Profile template"]
+                                                    <select value="@NewTemplateKey" @onchange="ChooseProfileTemplate">
+                                                        <option value="">@PageText["No template"]</option>
+                                                        @foreach (var option in TemplateOptions)
+                                                        {
+                                                            <option value="@option.Key">@(option.CommunityId == CommunityPreset.Builtin ? PageText[option.Name] : option.Name)</option>
+                                                        }
+                                                    </select>
+                                                </label>
+                                                <a href="/community-workshop?installed=1" data-enhance-nav="false">@PageText["Manage installed templates"]</a>
+                                                @if (NewTemplate?.InstallTekWrapper == true)
+                                                { <p class="muted">@PageText["TEKWrapper is scheduled to install after the ARK server files are ready."]</p> }
+                                            </div>
                                         }
-                                        <label>@PageText["Listen address"]<input list="local-addresses" @bind="Draft.ListenAddress" placeholder="@PageText["All interfaces"]" /></label>
-                                        <datalist id="local-addresses">@foreach (var ip in LocalIps) { <option value="@ip"></option> }</datalist>
-                                        <label>@UiText["Game port"]<input type="number" min="1" max="65534" @bind="Draft.GamePort" /></label>
-                                        <label>@UiText["Query port"]<input type="number" min="1" max="65535" @bind="Draft.QueryPort" /></label>
-                                        <label>@PageText["RCON port"]<input type="number" min="1" max="65535" @bind="Draft.RconPort" /></label>
-                                        <label>@PageText["Maximum players"]<input type="number" min="1" max="1000" @bind="Draft.MaxPlayers" /></label>
-                                        <label>@PageText["Cluster ID"]<input @bind="Draft.ClusterId" /></label>
-                                        <label>@PageText["Alternate save directory name"]<input @bind="Draft.SaveDirectoryName" /></label>
-                                        <label>@PageText["Steam branch"]<input list="steam-branches" @bind="Draft.SteamBranch" placeholder="@PageText["Public branch"]" /></label>
-                                        <label class="switch"><input type="checkbox" @bind="Draft.SurvivalOfTheFittest" /> @PageText["Survival of the Fittest edition"]</label>
-                                        @if (Draft.SurvivalOfTheFittest)
-                                        {
-                                            <label>@PageText["Evolution event interval"]<input type="number" min="0.1" max="10" step="0.1" placeholder="1" @bind="SotfEventInterval" /></label>
-                                            <label>@PageText["Ring start time (seconds)"]<input type="number" min="100" max="10000" step="1" placeholder="1000" @bind="SotfRingStartTime" /></label>
-                                        }
-                                        <datalist id="steam-branches"><option value="preaquatica"></option></datalist>
-                                        <label>@PageText["Backups to retain"]<input type="number" min="1" max="365" @bind="Draft.RetainBackups" /></label>
-                                        <label title="@PageText["ARK destroys creatures whose imprint exceeds this limit."]">@PageText["Imprint limit (%)"]<input type="number" min="0" max="101" @bind="Draft.ImprintLimit" placeholder="@PageText["Disabled"]" /></label>
-                                        <div class="check-stack">
-                                            <label class="switch"><input type="checkbox" @bind="Draft.AutoStart" /> @PageText["Start with manager"]</label>
-                                            <label class="switch"><input type="checkbox" @bind="Draft.Recover" /> @PageText["Restart after unexpected exit"]</label>
-                                        </div>
-                                        <label class="wide">@PageText["Additional server flags"] <textarea rows="3" placeholder="@PageText["One server flag per line"]" @bind="Draft.LaunchOptions"></textarea></label>
-                                        <details class="wide">
-                                            <summary>@PageText["Map launch options"]</summary>
-                                            <label>@PageText["Map URL options"] <textarea rows="4" placeholder="@PageText["One Name=Value per line"]" @bind="Draft.TravelOptions"></textarea></label>
-                                            <dl class="info-list">
-                                                @foreach (var option in LaunchSettings.Travel)
-                                                {
-                                                    <dt>@option.Name</dt><dd>@option.Label</dd>
-                                                }
-                                            </dl>
-                                        </details>
-                                        <div class="wide"><LaunchSwitches @key="Draft.Id" Profile="Draft" ExistingProfile="@(Selected is not null)" Changed="StateHasChanged" /></div>
+                                        <ProfileSettingsFields @key="Draft.Id" Draft="Draft" ExistingProfile="@(Selected is not null)" />
                                     </div>
                                     <div class="actions panel-footer">
-                                        @if (Selected is not null) { <a class="button" href="@($"/api/profiles/{Selected.Id}/export")" download>@PageText["Export profile"]</a><button @onclick="AskDuplicate">Duplicate profile</button><button class="danger" @onclick="AskDelete">@PageText["Delete profile"]</button> }
+                                        @if (Selected is not null) { <a class="button" href="@($"/api/profiles/{Selected.Id}/export")" download>@PageText["Export profile"]</a><a class="button" href="@($"/community-workshop?installed=1&profile={Selected.Id}")" data-enhance-nav="false">@PageText["Save as template"]</a><button @onclick="AskDuplicate">Duplicate profile</button><button class="danger" @onclick="AskDelete">@PageText["Delete profile"]</button> }
                                         else { <button @onclick="Cancel">@Language["Cancel"]</button> }
                                         <button class="primary" @onclick="SaveProfile">@Language["Save profile"]</button>
                                     </div>
@@ -534,8 +491,6 @@
     private static readonly string[] ToolTabs = ["Backups", "Scheduler", "Players and tribes", "Game data", "TEKWrapper"];
     private static readonly string[] MonitoringTabs = ["Activity", "Metrics"];
     private string MoreTab => PrimaryTabs.Contains(Tab) ? "" : Tab;
-    private static readonly string[] Maps = ["TheIsland", "TheCenter", "ScorchedEarth_P", "Ragnarok", "Aberration_P", "Extinction",
-        "Valguero_P", "Genesis", "CrystalIsles", "Gen2", "LostIsland", "Fjordur"];
     private static readonly Operation[] Schedulable = [Operation.Backup, Operation.Restart, Operation.Update, Operation.Announce,
         Operation.Start, Operation.Stop, Operation.InstallMods, Operation.UpdateAndRestart, Operation.BackupAndRestart, Operation.CheckUpdate,
         Operation.RestartIfRunning, Operation.StopAndUpdate, Operation.ShutdownUpdateRestart, Operation.BackupLive];
@@ -543,9 +498,11 @@
     private readonly CancellationTokenSource disposal = new();
     private Task? refreshTask;
     private IReadOnlyList<ServerProfile> Profiles = [];
-    private IReadOnlyList<string> LocalIps = [];
     private ServerProfile? Selected;
     private ServerProfile? Draft;
+    private IReadOnlyList<ProfileTemplateOption> TemplateOptions = [];
+    private ProfileTemplateContent? NewTemplate;
+    private string NewTemplateKey => NewTemplate?.Option.Key ?? "";
     private ServerStatus Status = new("Not installed");
     private Installation? Install;
     private LaunchPreview? Preview;
@@ -607,26 +564,6 @@
     private bool Busy => Enum.TryParse<Operation>(Status.State, out _);
     private bool Cancelable => Enum.TryParse<Operation>(Status.State, out var operation) && ServerManager.CanCancel(operation);
     private bool HasInstall => Status.State == "Stopped" || Install?.ExecutablePresent == true;
-    private decimal? SotfEventInterval { get => SotfTravel("EvoEventInterval"); set => SetSotfTravel("EvoEventInterval", value); }
-    private decimal? SotfRingStartTime { get => SotfTravel("RingStartTime"); set => SetSotfTravel("RingStartTime", value); }
-
-    private decimal? SotfTravel(string name)
-    {
-        var value = (Draft?.TravelOptions ?? "").Split('\n').Select(LaunchSettings.SplitTravel)
-            .FirstOrDefault(option => option.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
-        return decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint,
-            System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
-    }
-
-    private void SetSotfTravel(string name, decimal? value)
-    {
-        if (Draft is null) return;
-        var lines = Draft.TravelOptions.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Where(line => !LaunchSettings.SplitTravel(line).Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        if (value is decimal number)
-            lines = lines.Append(name + "=" + number.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        Draft.TravelOptions = string.Join("\n", lines);
-    }
     private int? CurrentProgress => Busy ? ActivityLog.TakeWhile(item => item.Message != Status.State + " started")
         .FirstOrDefault(item => item.Progress.HasValue)?.Progress : null;
 
@@ -634,7 +571,6 @@
     {
         if (ShowUpdates) Tab = "Manager settings";
         Profiles = Manager.Profiles();
-        LocalIps = ServerManager.LocalAddresses();
     }
 
     [SupplyParameterFromQuery(Name = "updates")] public bool ShowUpdates { get; set; }
@@ -767,12 +703,35 @@
     private void OpenMonitor() { Cancel(); Navigate("Server monitor"); }
     private void OpenConsole(Guid id) { Select(id); Navigate("Console"); }
 
-    private void NewProfile()
+    private async Task NewProfile()
     {
         Cancel();
         Tab = "Administration";
+        Status = new("Not installed");
         Draft = new();
+        var id = Draft.Id;
+        try
+        {
+            TemplateOptions = Templates.List();
+            await Templates.RecoverInstalled(Community.Installed(), CommunityCloud, disposal.Token);
+            if (Draft?.Id == id && Selected is null) TemplateOptions = Templates.List();
+        }
+        catch (OperationCanceledException) when (disposal.IsCancellationRequested) { }
+        catch (Exception error) { if (Draft?.Id == id) Show(ServerManager.Error(error), true); }
     }
+
+    private void ChooseProfileTemplate(ChangeEventArgs value) => Try(() =>
+    {
+        if (Draft is null || Selected is not null) return;
+        var key = value.Value?.ToString() ?? "";
+        var template = key.Length == 0 ? null : Templates.Open(key);
+        var source = template?.Profile ?? new ServerProfile();
+        Draft = ProfileTemplateLibrary.CopyToDraft(source, Draft) with
+        {
+            TekWrapperInstallPending = template?.InstallTekWrapper == true
+        };
+        NewTemplate = template;
+    });
 
     private void OpenImport()
     {
@@ -792,6 +751,7 @@
     {
         Selected = null;
         Draft = null;
+        NewTemplate = null;
         Importing = false;
         PendingLegacyProfile = null;
         Message = "";
@@ -831,9 +791,21 @@
     private void SaveProfile() => Try(() =>
     {
         if (Draft is null) return;
-        var profile = Manager.Save(Draft);
+        var template = Selected is null ? NewTemplate : null;
+        if (template is not null && Draft.SurvivalOfTheFittest != (template.Profile?.SurvivalOfTheFittest ?? false))
+            throw new ManagerException("Choose a template for this server edition or remove the template selection.");
+        var profile = Manager.Save(Draft, template?.Files);
         Profiles = Manager.Profiles();
         Select(profile.Id);
+        if (template is not null)
+        {
+            try { Schedules.CopyTemplateSchedules(profile.Id, template.Schedules); }
+            catch (Exception error)
+            {
+                Show("Profile saved. Template schedules could not be copied. " + ServerManager.Error(error), true);
+                return;
+            }
+        }
         Show("Profile saved.");
     });
 
