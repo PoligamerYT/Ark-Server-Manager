@@ -79,7 +79,7 @@ The original ASM audit covers the available web workflows and recovered INI bind
 
 ## Panel preferences and directory lookup
 
-Set Manager__PublicGameAddress to the external IPv4 address used by Steam. The read-only check in a profile’s **Administration** tab queries the Steam directory for that address and profile query port. [Steamworks server directory](https://partner.steamgames.com/doc/webapi/isteamapps#GetServersAtAddress)
+In a profile’s **Administration** tab, **Public availability** fills in the host’s detected public IPv4 address and the profile’s query port. Edit `IP:port` before checking Steam’s directory. Use **Save IP as default** to reuse an address, or configure `Manager__PublicGameAddress` on the host. [Steamworks server directory](https://partner.steamgames.com/doc/webapi/isteamapps#GetServersAtAddress)
 
 Choose a language from sign-in or **Manager settings**. The panel includes English, Australian English, German, Spanish, French, Brazilian Portuguese, Russian, Turkish, and Simplified Chinese. The preference is saved in the browser. If the configured desktop `GameData` directory has a sibling `Globalization` directory, the manager uses those language files for configuration labels and help. Set `Manager:LegacyLocalizationPath` to select a different directory.
 

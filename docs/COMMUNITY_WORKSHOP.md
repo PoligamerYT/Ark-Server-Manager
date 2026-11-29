@@ -31,7 +31,7 @@ Use protected deployment secrets for unattended deployments. Rotate the one-time
 | WORKSHOP_APPWRITE_PROJECT | Provisioning and integration-test override for the project ID. |
 | WORKSHOP_APPWRITE_MEDIA_DOMAIN | Optional hostname override used when provisioning a Function domain for binary media. |
 
-Sign-in requires HTTPS on remote installations. The loopback exception supports local development and manager installations on the host itself. Community cookies are protected using the same ASP.NET Core Data Protection key store as the panel and have their own context, path, and lifetime. Account traffic uses the Appwrite API over TLS. Self-hosted browsers talk only to their manager origin and need no per-installation Appwrite callback or front-end API credential.
+Workshop sign-in is available on addresses allowed by the manager’s network settings, including LAN HTTP. HTTPS encrypts traffic between the browser and the manager. Community cookies are protected using the same ASP.NET Core Data Protection key store as the panel and have their own context, path, and lifetime. Account traffic uses the Appwrite API over TLS. Self-hosted browsers talk only to their manager origin and need no per-installation Appwrite callback or front-end API credential.
 
 ## Access and moderation
 
