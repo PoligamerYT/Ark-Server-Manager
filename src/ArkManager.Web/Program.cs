@@ -312,12 +312,11 @@ api.MapPost("/profiles/{id:guid}/tekwrapper/uninstall",
     (Guid id, TekWrapperInstaller installer) => installer.Uninstall(id));
 api.MapPost("/profiles/{id:guid}/tekwrapper/recover",
     (Guid id, TekWrapperInstaller installer) => installer.Recover(id));
-api.MapGet("/profiles/{id:guid}/query", async (Guid id, ServerManager manager, SteamQuery query, CancellationToken token) =>
+api.MapGet("/profiles/{id:guid}/query", async (Guid id, ServerManager manager, CancellationToken token) =>
 {
     if (manager.Status(id).Pid is null)
         return null;
-    var profile = manager.Profile(id);
-    return await query.ReadAsync(ServerManager.LocalAddress(profile), profile.QueryPort, token);
+    return await manager.ReadLiveQueryAsync(manager.Profile(id), token);
 });
 api.MapGet("/profiles/{id:guid}/activity", (Guid id, ServerManager manager) => manager.Activities(id));
 api.MapGet("/profiles/{id:guid}/workshop", (Guid id, ServerManager manager, WorkshopMetadata steam,

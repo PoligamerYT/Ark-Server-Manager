@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using System.Net.Mail;
 using System.Text;
 using System.Text.Json;
@@ -24,10 +23,6 @@ internal sealed class CommunityState(IDataProtectionProvider protection, Storage
     private const string ChallengeName = "ark-community-challenge";
     private readonly object gate = new();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
-    public static bool SecureTransport(HttpContext context) => context.Request.IsHttps ||
-        (context.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip) &&
-         (context.Request.Host.Host is "localhost" or "127.0.0.1" or "[::1]"));
 
     public CommunitySession? Session(HttpContext context) => Read<CommunitySession>(context, SessionName);
     public CommunityChallenge? Challenge(HttpContext context) => Read<CommunityChallenge>(context, ChallengeName);
@@ -104,7 +99,7 @@ internal sealed class CommunityState(IDataProtectionProvider protection, Storage
     private string InstalledPath => Storage.SafePath(Path.Combine(storage.Data, "workshop", "installed.json"));
 
     private T? Read<T>(HttpContext context, string name) where T : class =>
-        SecureTransport(context) && context.Request.Cookies.TryGetValue(name, out var value) ? Unprotect<T>(name, value) : null;
+        context.Request.Cookies.TryGetValue(name, out var value) ? Unprotect<T>(name, value) : null;
 
     private void Cookie<T>(HttpContext context, string name, T value, DateTimeOffset expiry) =>
         context.Response.Cookies.Append(name, Protect(name, value, expiry - DateTimeOffset.UtcNow), Options(context, expiry));
@@ -178,7 +173,6 @@ internal static partial class CommunityEndpoints
         {
             if (action is "otp-send" or "otp-verify" or "otp-change" or "signout")
             {
-                if (!CommunityState.SecureTransport(context)) return Redirect("?login=1", "https");
                 var challenge = state.Challenge(context);
                 var destination = form["destination"] == "publish" || challenge?.Destination == "publish" ? "publish" : "";
                 var template = challenge?.Template ?? form["template"].ToString();

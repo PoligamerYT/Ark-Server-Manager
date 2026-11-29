@@ -73,6 +73,8 @@ public sealed class ArkPlatform : IArkPlatform
         info.ArgumentList.Add("-server");
         info.ArgumentList.Add("-log");
         info.ArgumentList.Add("-forcelogflush");
+        info.ArgumentList.Add("-stdout");
+        info.ArgumentList.Add("-FullStdOutLogOutput");
         if (profile.TotalConversionId.Length > 0)
             info.ArgumentList.Add("-TotalConversionMod=" + profile.TotalConversionId);
         if (profile.ImprintLimit is int imprintLimit)

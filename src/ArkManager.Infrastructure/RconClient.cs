@@ -15,6 +15,13 @@ public sealed class RconClient
         Regex.Matches(reply, @"(?m)^\s*\d+\.\s*(.*),\s*(\d{17})\s*$", RegexOptions.NonBacktracking)
             .Select(match => new RconPlayer(match.Groups[1].Value.Trim(), match.Groups[2].Value)).ToArray();
 
+    internal static int? CountPlayers(string reply)
+    {
+        if (reply.Trim().TrimEnd('.').Equals("No Players Connected", StringComparison.OrdinalIgnoreCase)) return 0;
+        var count = Regex.Count(reply, @"(?m)^[ \t]*\d+\.[ \t]*[^\r\n]+,[ \t]*[^\s,]+[ \t\r]*$", RegexOptions.NonBacktracking);
+        return count > 0 ? count : null;
+    }
+
     public Task<string> SendAsync(int port, string password, string command, CancellationToken cancellationToken) =>
         SendAsync(IPAddress.Loopback, port, password, command, cancellationToken);
 

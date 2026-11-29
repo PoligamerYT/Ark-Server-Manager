@@ -18,7 +18,7 @@
                         </select>
                     </label>
                     <label>Remote RCON password<input type="password" autocomplete="off" @bind="Password" @bind:event="oninput" disabled="@Sending" /></label>
-                    <label>Remote RCON command<input class="mono" maxlength="4096" @bind="Command" @bind:event="oninput" disabled="@Sending" /></label>
+                    <label for="remote-rcon-command">Remote RCON command<RconCommandInput Id="remote-rcon-command" @bind-Value="Command" Disabled="Sending" /></label>
                     <div class="actions">
                         <button type="submit" disabled="@(!CanSend || string.IsNullOrWhiteSpace(Command))">Send remote command</button>
                         <button type="button" disabled="@(!CanSend)" @onclick='() => Execute("ListPlayers")'>List remote players</button>

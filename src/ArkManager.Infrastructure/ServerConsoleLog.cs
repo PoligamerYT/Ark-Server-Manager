@@ -1,0 +1,112 @@
+using System.Diagnostics;
+using System.Globalization;
+
+namespace ArkManager.Infrastructure;
+
+internal static class ServerConsoleLog
+{
+    private const int TailBytes = 48_000;
+    private const int CaptureLimit = 2_000_000;
+
+    public static async Task CaptureAsync(Process process, string path, Action onReady)
+    {
+        StreamWriter? writer = null;
+        var gate = new object();
+        try
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                writer = new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                { AutoFlush = true };
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+
+            await Task.WhenAll(DrainAsync(process.StandardOutput), DrainAsync(process.StandardError));
+        }
+        catch (InvalidOperationException) { }
+        finally { CloseWriter(); }
+
+        async Task DrainAsync(StreamReader reader)
+        {
+            try
+            {
+                while (await reader.ReadLineAsync() is { } line)
+                {
+                    if (StartupComplete(line)) onReady();
+                    lock (gate)
+                    {
+                        if (writer is null) continue;
+                        try
+                        {
+                            if (writer.BaseStream.Length >= CaptureLimit)
+                            {
+                                writer.BaseStream.SetLength(0);
+                                writer.BaseStream.Position = 0;
+                            }
+                            writer.WriteLine(Redact(line));
+                        }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { CloseWriter(); }
+                    }
+                }
+            }
+            catch (Exception error) when (error is IOException or InvalidOperationException) { }
+        }
+
+        void CloseWriter()
+        {
+            try { writer?.Dispose(); }
+            catch (IOException) { }
+            finally { writer = null; }
+        }
+    }
+
+    public static async Task<string> ReadAsync(string captured, string native, bool captureActive, CancellationToken token)
+    {
+        var files = new[] { captured, native };
+        if (!captureActive && File.GetLastWriteTimeUtc(native) > File.GetLastWriteTimeUtc(captured))
+            files = [native, captured];
+        foreach (var file in files)
+        {
+            var tail = await ReadTailAsync(file, token);
+            if (tail.Length > 0) return string.Join('\n', tail.Split('\n').Select(Redact));
+        }
+        return "";
+    }
+
+    public static async Task<bool> StartupCompleteAsync(string path, DateTime started)
+    {
+        var tail = await ReadTailAsync(path, CancellationToken.None);
+        return tail.Split('\n').Any(line => line.Length > 25 && line[0] == '[' && line[24] == ']' &&
+            StartupComplete(line) && DateTime.TryParseExact(line.AsSpan(1, 23), "yyyy.MM.dd-HH.mm.ss:fff", CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var timestamp) && timestamp >= started);
+    }
+
+    private static bool StartupComplete(string line)
+    {
+        const string marker = "Full Startup:";
+        var message = line.AsSpan().TrimStart();
+        var frame = message.LastIndexOf(']');
+        if (frame >= 0) message = message[(frame + 1)..].TrimStart();
+        return message.StartsWith(marker, StringComparison.Ordinal) && message.Contains("seconds", StringComparison.Ordinal);
+    }
+
+    private static async Task<string> ReadTailAsync(string path, CancellationToken token)
+    {
+        try
+        {
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            stream.Seek(Math.Max(0, stream.Length - TailBytes), SeekOrigin.Begin);
+            var truncated = stream.Position != 0;
+            using var reader = new StreamReader(stream);
+            if (truncated) await reader.ReadLineAsync(token);
+            var buffer = new char[TailBytes];
+            var read = await reader.ReadBlockAsync(buffer.AsMemory(), token);
+            return new string(buffer, 0, read);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    private static string Redact(string line) => line.Contains("Password=", StringComparison.OrdinalIgnoreCase)
+        ? "[Log line omitted because it contains a password.]" : line;
+}

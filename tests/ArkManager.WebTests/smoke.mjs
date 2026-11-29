@@ -63,14 +63,41 @@ try {
         assert.ok(await serverNavigation.evaluate(nav => nav.scrollWidth <= nav.clientWidth));
     }
     await page.setViewportSize({ width: 1440, height: 1080 });
+    await page.getByRole("button", { name: "Console", exact: true }).click();
+    const command = page.getByLabel("RCON command", { exact: true });
+    await command.fill("ListP");
+    assert.equal(await command.getAttribute("list"), "rcon-command-suggestions");
+    assert.equal(await page.locator('#rcon-command-suggestions option[value="ListPlayers"]').count(), 1);
+    await page.getByRole("button", { name: "Administration", exact: true }).click();
+    await page.getByLabel("Query port", { exact: true }).fill("27017");
+    await page.getByLabel("Query port", { exact: true }).press("Tab");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await page.locator(".notice").filter({ hasText: "Profile saved." }).waitFor();
+    const publicAddress = page.getByLabel("Public IPv4 address and query port", { exact: true });
+    const checkListing = page.getByRole("button", { name: "Check public listing", exact: true });
     if (process.env.ARK_TEST_PUBLIC_DIRECTORY === "1") {
-        await page.getByRole("button", { name: "Check public listing" }).click();
+        await page.waitForFunction(() => /^(?:\d{1,3}\.){3}\d{1,3}:27017$/.test(document.querySelector('input[name="public-game-address"]')?.value ?? ""));
+        assert.equal(await checkListing.isEnabled(), true);
+    }
+    for (const invalidEndpoint of ["203.0.113.20", "203.0.113.20:0", "203.0.113.20:65536", "127.0.0.1:27017"]) {
+        await publicAddress.fill(invalidEndpoint);
+        await checkListing.click();
+        await page.getByText("Enter a public IPv4 address with a query port from 1 to 65535.").waitFor();
+    }
+    await publicAddress.fill("203.0.113.20:27019");
+    await page.getByRole("button", { name: "Save IP as default", exact: true }).click();
+    await page.getByText("Default public address saved.").waitFor();
+    if (process.env.ARK_TEST_PUBLIC_DIRECTORY === "1") {
+        await publicAddress.fill("203.0.113.21:27019");
+        await checkListing.click();
         await page.getByText("Steam has no ARK listing for this address and query port.").waitFor();
+        await page.getByText("203.0.113.21:27019", { exact: true }).waitFor();
     }
     if (process.env.ARK_TEST_SCREENSHOT)
         await page.screenshot({ path: process.env.ARK_TEST_SCREENSHOT, fullPage: true });
 
     await page.getByRole("button", { name: "Configuration", exact: true }).click();
+    assert.equal(await page.locator('input[name="ark-config-SessionSettings-QueryPort"]').inputValue(), "27017");
     const serverName = page.locator('input[name="ark-config-SessionSettings-SessionName"]');
     await serverName.waitFor();
     assert.equal(await serverName.getAttribute("autocomplete"), "off");
@@ -80,7 +107,7 @@ try {
     }
     await page.getByLabel("Raw editor").check();
     const originalIni = "; keep this comment\n[ServerSettings]\nUnknownFixtureSetting=kept\n";
-    await page.getByLabel("INI contents").fill(originalIni);
+    await page.getByLabel("INI contents").fill(originalIni + "\n[SessionSettings]\nQueryPort=27018\n");
     await page.getByRole("button", { name: "Save configuration" }).click();
     await page.getByText("Configuration saved.").waitFor();
     await page.getByLabel("Raw editor").uncheck();
@@ -100,7 +127,14 @@ try {
     await page.getByLabel("Raw editor").check();
     const edited = await page.getByLabel("INI contents").inputValue();
     assert.ok(edited.includes(originalIni));
+    assert.ok(edited.includes("[SessionSettings]\nQueryPort=27018"));
     assert.ok(edited.includes("RCONEnabled=True"));
+    await page.getByRole("button", { name: "Administration", exact: true }).click();
+    assert.equal(await page.getByLabel("Query port", { exact: true }).inputValue(), "27018");
+    assert.equal(await publicAddress.inputValue(), "203.0.113.20:27018");
+    await page.getByRole("button", { name: "Configuration", exact: true }).click();
+    await page.getByLabel("Find setting").clear();
+    await page.getByLabel("Raw editor").check();
 
     await page.locator("summary").filter({ hasText: "Import settings from an ASM profile" }).click();
     await page.getByLabel("ASM profile file").setInputFiles({
@@ -215,28 +249,54 @@ try {
     await page.locator("summary").filter({ hasText: "Edit load order" }).click();
     await page.getByRole("button", { name: "Move 654321 up" }).click();
     await page.waitForFunction(() => document.querySelector('input[placeholder="Comma-separated IDs, first loaded first"]').value === "654321,123456");
-    await page.locator("summary").filter({ hasText: "Browse Workshop" }).click();
+    const browseWorkshop = page.locator("summary").filter({ hasText: "Browse Workshop" });
+    assert.ok(await browseWorkshop.evaluate(summary => summary.getBoundingClientRect().top - summary.parentElement.getBoundingClientRect().top <= 2));
+    await browseWorkshop.click();
     if (process.env.ARK_TEST_WORKSHOP_LIVE === "1") {
         await page.getByRole("searchbox", { name: "Search Workshop" }).fill("structures plus");
         await page.getByRole("button", { name: "Search Workshop", exact: true }).click();
-        await page.locator('.workshop-results a[href*="id=731604991"]').waitFor({ timeout: 25000 });
+        const item = page.locator(".workshop-cards > li").filter({ has: page.locator('a[href*="id=731604991"]') });
+        await item.waitFor({ timeout: 25000 });
+        await item.locator('.workshop-mod-art img[src^="https://"]').waitFor();
+        assert.ok((await item.locator(".workshop-mod-copy p").textContent()).trim());
     }
     await page.getByLabel("Import desktop Workshop cache").setInputFiles({
         name: "workshopcache_346110.json", mimeType: "application/json",
         buffer: Buffer.from(JSON.stringify({ publishedfiledetails: [
-            { publishedfileid: "731604991", consumer_appid: "346110", title: "Cache fixture mod", time_updated: 1700000000 },
+            { publishedfileid: "731604991", consumer_appid: "346110", title: "Cache fixture mod", time_updated: 1700000000,
+                preview_url: "https://images.steamusercontent.com/ugc/1/preview/", short_description: "Cache fixture building tools." },
             { publishedfileid: "111222333", consumer_appid: 440, title: "Other game mod" }
         ] }))
     });
     await page.getByText("Imported 1 Workshop items.").waitFor();
     await page.getByRole("searchbox", { name: "Search Workshop" }).fill("Cache fixture");
     await page.getByRole("button", { name: "Search Workshop", exact: true }).click();
+    await page.getByText("Cache fixture building tools.", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Add Cache fixture mod" }).click();
     await page.waitForFunction(() => document.querySelector('input[placeholder="Comma-separated IDs, first loaded first"]').value === "654321,123456,731604991");
     await page.getByRole("button", { name: "Remove 731604991" }).click();
     await page.getByRole("button", { name: "Save load order" }).click();
     await page.getByText("Mod load order saved.").waitFor();
     assert.equal(await page.getByRole("row").count(), 3);
+    const pendingMod = page.getByRole("row").filter({ has: page.locator('a[href$="id=123456"]') });
+    await pendingMod.getByRole("cell").last().getByRole("button", { name: "Remove", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm", exact: true }).click();
+    await pendingMod.waitFor({ state: "hidden" });
+    assert.equal(await page.getByLabel("Workshop IDs").inputValue(), "654321");
+    if (process.env.ARK_TEST_WORKSHOP_LIVE === "1") {
+        const profiles = await (await page.request.get(new URL("/api/profiles", baseURL).href)).json();
+        const directory = profiles.find(profile => profile.name === fixture).directory;
+        const modsPath = join(directory, "ShooterGame", "Content", "Mods");
+        const id = "2594067220";
+        await mkdir(join(modsPath, id), { recursive: true });
+        await writeFile(join(modsPath, id + ".mod"), "Browser fixture");
+        const installed = page.getByRole("region", { name: "Installed Workshop files" });
+        await installed.getByRole("button", { name: "Scan mod files" }).click();
+        const row = installed.getByRole("row").filter({ has: page.locator(`a[href*="id=${id}"]`) });
+        await row.locator('.workshop-mod-art img[src^="https://"]').waitFor({ timeout: 20000 });
+        assert.ok((await row.locator(".workshop-mod-copy p").textContent()).trim());
+        assert.notEqual(await row.getByRole("link").textContent(), id);
+    }
 
     await sectionPicker.selectOption("Backups");
     await page.getByRole("button", { name: "Create backup" }).click();

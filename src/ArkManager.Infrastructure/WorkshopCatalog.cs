@@ -120,7 +120,9 @@ public sealed class WorkshopCatalog(Storage storage)
                 label.GetString()?.Trim() is { Length: > 0 and <= 512 } text ? text : id;
             DateTimeOffset? updated = entry.TryGetProperty("time_updated", out var time) && time.ValueKind == JsonValueKind.Number &&
                 time.TryGetInt64(out var value) && value is > 0 and <= 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(value) : null;
-            items.TryAdd(id, new(id, title, game, updated));
+            var preview = WorkshopDetail.Preview(WorkshopDetail.StringProperty(entry, "preview_url"));
+            var summary = WorkshopDetail.Summary(WorkshopDetail.StringProperty(entry, "short_description") ?? WorkshopDetail.StringProperty(entry, "description"));
+            items.TryAdd(id, new(id, title, game, updated, preview, summary));
         }
         return items.Values.ToArray();
     }

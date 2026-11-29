@@ -13,6 +13,8 @@ Directory.CreateDirectory(logs);
 using var listener = new TcpListener(IPAddress.Loopback, port);
 listener.Start();
 File.WriteAllText(Path.Combine(logs, "ShooterGame.log"), "Dedicated test fixture is ready.");
+Console.WriteLine("Dedicated server live output fixture is ready.");
+Console.WriteLine("Server: \"Fixture\" has successfully started!");
 
 while (true)
 {
@@ -31,7 +33,9 @@ while (true)
 
     if (command == "SaveWorld")
         File.WriteAllText(Path.Combine(saved, "TheIsland.ark"), "Saved by the dedicated test fixture.");
-    await Write(stream, id, 0, command == "ListPlayers" ? "No Players Connected" : "");
+    if (command == "FixtureCompleteStartup")
+        Console.WriteLine("[2026.11.29-13.46.06:362][  0]Full Startup: 964.07 seconds (BP compile: 0.00 seconds)");
+    await Write(stream, id, 0, command == "ListPlayers" ? "0. First, 76561198000000001\n1. Crossplay, crossplay-id" : "");
     if (command == "DoExit")
         return;
 }

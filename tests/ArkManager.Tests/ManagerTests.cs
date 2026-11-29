@@ -1,10 +1,13 @@
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using ArkManager.Core;
 using ArkManager.Infrastructure;
 using ArkManager.Web;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace ArkManager.Tests;
@@ -13,6 +16,36 @@ public sealed class ManagerTests : IDisposable
 {
     private readonly string directory = Path.Combine(Path.GetTempPath(), "ark-manager-tests-" + Guid.NewGuid().ToString("N"));
 
+    [Theory]
+    [InlineData("http", false)]
+    [InlineData("https", true)]
+    public void WorkshopRemembersSignInOnLanAddresses(string scheme, bool secure)
+    {
+        var (_, storage) = Create();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var state = new CommunityState(new EphemeralDataProtectionProvider(), storage, cache);
+        var context = new DefaultHttpContext();
+        context.Request.Scheme = scheme;
+        context.Request.Host = new HostString("192.168.1.10", 5080);
+        context.Connection.RemoteIpAddress = IPAddress.Parse("192.168.1.25");
+        var challenge = new CommunityChallenge("workshop-user", DateTimeOffset.UtcNow, 0, "", "fixture-nonce", "");
+
+        state.Challenge(context, challenge);
+        state.Session(context, "fixture-secret", DateTimeOffset.UtcNow.AddHours(1));
+
+        var cookies = context.Response.Headers.SetCookie;
+        Assert.Equal(2, cookies.Count);
+        Assert.All(cookies, cookie =>
+        {
+            var attributes = cookie!.Split(';', StringSplitOptions.TrimEntries).Skip(1).ToArray();
+            Assert.Equal(secure, attributes.Contains("secure", StringComparer.OrdinalIgnoreCase));
+            Assert.Contains("httponly", attributes, StringComparer.OrdinalIgnoreCase);
+            Assert.Contains("samesite=strict", attributes, StringComparer.OrdinalIgnoreCase);
+        });
+        context.Request.Headers.Cookie = string.Join("; ", cookies.Select(cookie => cookie!.Split(';', 2)[0]));
+        Assert.Equal(challenge, state.Challenge(context));
+        Assert.Equal("fixture-secret", state.Session(context)?.Secret);
+    }
 
     [Fact]
     public void PrivateTemplatesWithoutShareableOverridesCanIncludeOnlyMods()
@@ -766,6 +799,31 @@ public sealed class ManagerTests : IDisposable
     }
 
     [Fact]
+    public void ProfileAndConfigurationSaveTheSamePortsAndPlayerLimit()
+    {
+        var (manager, _) = Create();
+        var profile = manager.Save(new ServerProfile { GamePort = 7780 });
+        profile = manager.Save(profile with { QueryPort = 27017, RconPort = 32331, MaxPlayers = 55 });
+        var config = manager.ReadConfig(profile.Id, "GameUserSettings");
+        Assert.Equal("7780", IniDocument.Get(config.Text, "SessionSettings", "Port"));
+        Assert.Equal("27017", IniDocument.Get(config.Text, "SessionSettings", "QueryPort"));
+        Assert.Equal("32331", IniDocument.Get(config.Text, "ServerSettings", "RCONPort"));
+        Assert.Equal("55", IniDocument.Get(config.Text, "/Script/Engine.GameSession", "MaxPlayers"));
+
+        var edited = IniDocument.Set(config.Text, "SessionSettings", "QueryPort", "27018");
+        edited = IniDocument.Set(edited, "ServerSettings", "RCONPort", "32330");
+        var saved = manager.SaveConfig(profile.Id, "GameUserSettings", config with { Text = edited });
+        var refreshed = manager.Profile(profile.Id);
+        Assert.Equal(27018, refreshed.QueryPort);
+        Assert.Equal(new ServerProfile().RconPort, refreshed.RconPort);
+        Assert.Equal(profile.Revision + 1, refreshed.Revision);
+        var invalid = IniDocument.Set(saved.Text, "SessionSettings", "QueryPort", "7781");
+        Assert.Throws<ManagerException>(() => manager.SaveConfig(profile.Id, "GameUserSettings", saved with { Text = invalid }));
+        Assert.Equal(saved, manager.ReadConfig(profile.Id, "GameUserSettings"));
+        Assert.Equal(refreshed, manager.Profile(profile.Id));
+    }
+
+    [Fact]
     public async Task NativeHostLaunchesFindsAndStopsDedicatedProcessFixture()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -799,9 +857,15 @@ public sealed class ManagerTests : IDisposable
             Assert.NotNull(status.Pid);
             using var process = System.Diagnostics.Process.GetProcessById(status.Pid.Value);
             Assert.Equal(System.Diagnostics.ProcessPriorityClass.BelowNormal, process.PriorityClass);
-            while (!(await manager.ReadLogAsync(profile.Id, token)).Contains("test fixture"))
+            while (!(await manager.ReadLogAsync(profile.Id, token)).Contains("live output fixture"))
                 await Task.Delay(100, token);
-            Assert.Equal("No Players Connected", await manager.ConsoleAsync(profile.Id, "ListPlayers", token));
+            Assert.Equal(status.Pid, manager.Status(profile.Id).Pid);
+            Assert.Equal("Starting", manager.Status(profile.Id).State);
+            Assert.Contains("Crossplay", await manager.ConsoleAsync(profile.Id, "ListPlayers", token));
+            await manager.ConsoleAsync(profile.Id, "FixtureCompleteStartup", token);
+            while (manager.Status(profile.Id).State == "Starting") await Task.Delay(100, token);
+            Assert.Equal("Running", manager.Status(profile.Id).State);
+            Assert.Equal(2, (await manager.ReadLiveQueryAsync(profile, token))?.Players);
             await Assert.ThrowsAsync<ManagerException>(() => manager.RunAsync(profile.Id, Operation.Backup, null, token));
             await manager.RunAsync(profile.Id, Operation.BackupLive, null, token);
             Assert.Equal(status.Pid, manager.Status(profile.Id).Pid);
@@ -922,6 +986,9 @@ public sealed class ManagerTests : IDisposable
         Assert.False(File.Exists(installed + ".mod"));
         Assert.Single(Directory.GetDirectories(Path.Combine(original.Directory, "manager-removed-mods")));
         Assert.Equal("124", IniDocument.Get(manager.ReadConfig(original.Id, "GameUserSettings").Text, "ServerSettings", "ActiveMods"));
+        await manager.RunAsync(original.Id, Operation.RemoveMod, "124", CancellationToken.None);
+        Assert.Null(IniDocument.Get(manager.ReadConfig(original.Id, "GameUserSettings").Text, "ServerSettings", "ActiveMods"));
+        Assert.Single(Directory.GetDirectories(Path.Combine(original.Directory, "manager-removed-mods")));
         Assert.Equal("123,124", IniDocument.Get(manager.ReadConfig(duplicate.Id, "GameUserSettings").Text, "ServerSettings", "ActiveMods"));
     }
 
@@ -932,8 +999,10 @@ public sealed class ManagerTests : IDisposable
         var catalog = new WorkshopCatalog(storage);
         const string input = """
             { "publishedfiledetails": [
-                { "publishedfileid": "10001", "consumer_appid": "346110", "title": "Evolved Item" },
-                { "publishedfileid": "10002", "consumer_appid": 407530, "title": "Fittest Item" }
+                { "publishedfileid": "10001", "consumer_appid": "346110", "title": "Evolved Item",
+                  "preview_url": "https://images.steamusercontent.com/ugc/1/preview/", "description": "[b]Building tools[/b]" },
+                { "publishedfileid": "10002", "consumer_appid": 407530, "title": "Fittest Item",
+                  "preview_url": "https://untrusted.example/preview.png" }
             ] }
             """;
         using var evolved = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(input));
@@ -943,8 +1012,13 @@ public sealed class ManagerTests : IDisposable
         var reloaded = new WorkshopCatalog(storage);
         var usualPage = await reloaded.SearchAsync("Item", 1, false, CancellationToken.None);
         var fittestPage = await reloaded.SearchAsync("Item", 1, false, CancellationToken.None, ServerProfile.SurvivalOfTheFittestApp);
-        Assert.Equal("10001", Assert.Single(usualPage.Items).Id);
-        Assert.Equal("10002", Assert.Single(fittestPage.Items).Id);
+        var item = Assert.Single(usualPage.Items);
+        Assert.Equal("10001", item.Id);
+        Assert.Equal("Building tools", item.Description);
+        Assert.Equal("https://images.steamusercontent.com/ugc/1/preview/", item.SafePreviewUrl);
+        var other = Assert.Single(fittestPage.Items);
+        Assert.Equal("10002", other.Id);
+        Assert.Null(other.SafePreviewUrl);
         Assert.Contains("appid=407530", WorkshopCatalog.CommunityUrl("Item", game: ServerProfile.SurvivalOfTheFittestApp));
     }
 

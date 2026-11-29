@@ -50,8 +50,7 @@
     {
         <section class="panel community-narrow">
             <h2>@PageText["Continue with Email"]</h2>
-            @if (!Secure) { <p>@PageText["Use HTTPS or localhost to sign in."]</p> }
-            else if (Challenge is null)
+            @if (Challenge is null)
             {
                 <p>@PageText["Enter your email to get a six-digit sign-in code."]</p>
                 <form class="community-fields" method="post" action="@ActionUrl">
@@ -649,7 +648,7 @@
     [SupplyParameterFromQuery] private string? Status { get; set; }
     [SupplyParameterFromQuery] private string? Message { get; set; }
 
-    private bool LocalAdmin, SignedIn, Secure;
+    private bool LocalAdmin, SignedIn;
     private bool ShowLogin => !SignedIn && (Login == "1" || Publish == "1" || Account == "1" || Moderate == "1");
     private bool IsBuiltin => CommunityPreset.IsOfficial(Id);
     private bool CanEdit => Detail is not null && Me?.Id == Detail.Item.OwnerId;
@@ -704,7 +703,6 @@
         "restore-tracking-failed" => "Settings were restored. The installed-template record could not be updated.",
         "tracking-failed" => "Settings were applied and backed up. The installed-template record could not be saved.",
         "preview-expired" => "Preview this template again before applying changes.",
-        "https" => "Use HTTPS or localhost to sign in.",
         "email" => "Enter a valid email address.",
         "code" => "The code is incorrect or expired. Try again or request a new code.",
         "cooldown" => "Too many requests. Wait before trying again.",
@@ -725,7 +723,6 @@
         if (Http is null) return;
         Http.Response.Headers.CacheControl = "no-store";
         LocalAdmin = Http.User.Identity?.IsAuthenticated == true;
-        Secure = CommunityState.SecureTransport(Http);
         var session = State.Session(Http)?.Secret;
         SignedIn = session is not null;
         Challenge = State.Challenge(Http);

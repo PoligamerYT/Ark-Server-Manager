@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([string]$Version = $env:ARK_MANAGER_VERSION, [switch]$Uninstall, [switch]$ConfirmRemoval)
 
 $ErrorActionPreference = 'Stop'

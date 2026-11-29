@@ -2,8 +2,9 @@
 @inject WorkshopCatalog Catalog
 @implements IDisposable
 
-<details class="panel-footer">
+<details class="panel workshop-browser-panel">
     <summary>@PageText["Browse Workshop"]</summary>
+    <div class="detail-body workshop-browser">
     <form class="form-stack" @onsubmit="Find" @onsubmit:preventDefault>
         <label>@PageText["Search Workshop"]<input type="search" maxlength="120" @bind="Query" @bind:event="oninput" /></label>
         <div class="actions">
@@ -17,13 +18,12 @@
     @if (Status is not null) { <p role="status">@PageText[Status]</p> }
     @if (Results is { Items.Count: > 0 })
     {
-        <ul class="workshop-results">
+        <ul class="workshop-results workshop-cards">
             @foreach (var item in Results.Items.Where(item => !HideActive || !InDraft(item.Id)))
             {
                 <li @key="item.Id">
-                    <a href="@($"https://steamcommunity.com/sharedfiles/filedetails/?id={item.Id}")" target="_blank" rel="noopener noreferrer">@item.Title</a>
-                    <span class="muted">@item.Id</span>
-                    <button disabled="@(!CanEdit || InDraft(item.Id))" @onclick="() => AddItem.InvokeAsync(item.Id)" aria-label="@($"{PageText["Add"]} {item.Title}")">@PageText[InDraft(item.Id) ? "In load order" : "Add"]</button>
+                    <WorkshopModIdentity Id="@item.Id" Item="item" />
+                    <button disabled="@(!CanEdit || InDraft(item.Id))" @onclick="() => AddItem.InvokeAsync(item)" aria-label="@($"{PageText["Add"]} {item.Title}")">@PageText[InDraft(item.Id) ? "In load order" : "Add"]</button>
                 </li>
             }
         </ul>
@@ -34,13 +34,14 @@
             <button disabled="@(Working || Page >= WorkshopCatalog.MaxPage || Page * WorkshopCatalog.PageSize >= Results.Total)" @onclick="() => Browse(Page + 1)">@PageText["Next page"]</button>
         </div>
     }
+    </div>
 </details>
 
 @code {
     [Parameter] public bool CanEdit { get; set; }
     [Parameter, EditorRequired] public int GameAppId { get; set; }
     [Parameter] public IReadOnlyList<string> DraftIds { get; set; } = [];
-    [Parameter] public EventCallback<string> AddItem { get; set; }
+    [Parameter] public EventCallback<WorkshopDetail> AddItem { get; set; }
 
     private readonly CancellationTokenSource disposal = new();
     private string Query = "";

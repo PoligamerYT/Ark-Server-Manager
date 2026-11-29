@@ -4,16 +4,28 @@
 
 <section class="panel">
     <div class="panel-heading">
-        <div><h2>@UiText["Public availability"]</h2><p>@PageText["Look up this query port in the Steam server directory."]</p></div>
-        <button @onclick="Check" disabled="@(!Steam.Configured || Busy)">@PageText[Busy ? "Checking…" : "Check public listing"]</button>
+        <div><h2>@UiText["Public availability"]</h2><p>@PageText["Check this address and query port in the Steam server directory."]</p></div>
     </div>
-    @if (!Steam.Configured)
+    <form class="public-availability-controls" @onsubmit="Check" @onsubmit:preventDefault>
+        <label>@PageText["Public IPv4 address and query port"]
+            <input type="text" name="public-game-address" @bind="Endpoint" @bind:event="oninput" @bind:after="ClearResult"
+                   placeholder="@(Detecting ? PageText["Detecting public IPv4…"] : $"203.0.113.10:{QueryPort}")"
+                   autocomplete="off" spellcheck="false" maxlength="21" required disabled="@Busy" />
+        </label>
+        <div class="actions">
+            <button type="submit" disabled="@(Busy || string.IsNullOrWhiteSpace(Endpoint))">@PageText[Busy ? "Checking…" : "Check public listing"]</button>
+            <button type="button" @onclick="SaveDefault" disabled="@(Busy || !CanSaveDefault)">@PageText["Save IP as default"]</button>
+        </div>
+    </form>
+    @if (DetectionFailed && string.IsNullOrWhiteSpace(Endpoint))
     {
-        <p class="muted">@PageText["Set Manager:PublicGameAddress to enable the Steam directory check."]</p>
+        <p role="status" class="muted">@PageText["Could not detect the public IPv4 address. Enter an address and query port above."]</p>
     }
     @if (Message is not null)
     {
-        <p role="status" class="notice @(Error ? "error" : "")">@PageText[Message]</p>
+        <p role="status" class="notice @(Error ? "error" : "")">
+            @PageText[Message] @if (CheckedEndpoint is not null) { <span class="mono">@CheckedEndpoint</span> }
+        </p>
     }
 </section>
 
@@ -23,18 +35,73 @@
     private readonly CancellationTokenSource Close = new();
     private bool Busy;
     private bool Error;
+    private bool Detecting;
+    private bool DetectionFailed;
     private string? Message;
+    private string Endpoint = "";
+    private string? DefaultAddress;
+    private string? CheckedEndpoint;
+    private bool CanSaveDefault => SteamDirectory.ParseEndpoint(Endpoint) is { } entered && entered.Address.ToString() != DefaultAddress;
 
-    private async Task Check()
+    protected override void OnInitialized()
     {
-        Busy = true;
-        Error = false;
-        Message = null;
+        DefaultAddress = Steam.DefaultAddress;
+        Detecting = DefaultAddress is null;
+        if (DefaultAddress is { } address) Endpoint = $"{address}:{QueryPort}";
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !Detecting) return;
         var token = Close.Token;
         try
         {
-            Message = await Steam.IsListedAsync(QueryPort, token, SurvivalOfTheFittest) ? "Steam lists this ARK server." :
+            var detected = await Steam.DetectAddressAsync(token);
+            if (token.IsCancellationRequested) return;
+            DetectionFailed = detected is null;
+            if (detected is not null && string.IsNullOrWhiteSpace(Endpoint)) Endpoint = $"{detected}:{QueryPort}";
+            Detecting = false;
+            StateHasChanged();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private void ClearResult()
+    {
+        Message = null;
+        Error = false;
+        CheckedEndpoint = null;
+    }
+
+    private void SaveDefault()
+    {
+        ClearResult();
+        try
+        {
+            var saved = Steam.SaveDefault(Endpoint);
+            DefaultAddress = saved.Address.ToString();
+            Endpoint = saved.ToString();
+            Message = "Default public address saved.";
+        }
+        catch (Exception exception)
+        {
+            Error = true;
+            Message = ServerManager.Error(exception);
+        }
+    }
+
+    private async Task Check()
+    {
+        if (Busy) return;
+        Busy = true;
+        ClearResult();
+        var token = Close.Token;
+        try
+        {
+            var result = await Steam.CheckAsync(Endpoint, token, SurvivalOfTheFittest);
+            Message = result.Listed ? "Steam lists this ARK server." :
                 "Steam has no ARK listing for this address and query port.";
+            CheckedEndpoint = result.Endpoint.ToString();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception)

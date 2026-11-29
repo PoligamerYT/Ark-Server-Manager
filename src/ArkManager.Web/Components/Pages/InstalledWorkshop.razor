@@ -1,34 +1,35 @@
 @inject ServerManager Manager
+@inject WorkshopMetadata Workshop
+@implements IDisposable
 
-<section class="panel">
-    <details>
-        <summary>Installed Workshop files</summary>
+<section class="panel" aria-label="@PageText["Installed Workshop files"]">
+    <details open>
+        <summary>@PageText["Installed Workshop files"]</summary>
         <div class="detail-body">
-            <p>Scan the server’s Mods folder for cooked content and descriptors. Add complete entries to the load order draft.</p>
             <div class="actions">
-                <button @onclick="Scan">Scan mod files</button>
+                <button disabled="@Scanning" @onclick="Scan">@PageText["Scan mod files"]</button>
                 @if (Files is { Count: > 0 })
                 {
-                    <button disabled="@(!CanEdit || !Files.Any(CanAdd))" @onclick="AddComplete">Add complete mods to draft</button>
+                    <button disabled="@(!CanEdit || !Files.Any(CanAdd))" @onclick="AddComplete">@PageText["Add complete mods to draft"]</button>
                 }
             </div>
-            @if (Message is not null) { <p class="notice" role="status">@Message</p> }
+            @if (Message is not null) { <p class="muted" role="status">@PageText[Message]</p> }
             @if (Files is { Count: > 0 })
             {
-                <label class="switch"><input type="checkbox" @bind="InactiveOnly" /> Show files outside the saved load order</label>
+                <label class="switch"><input type="checkbox" @bind="InactiveOnly" /> @PageText["Show files outside the saved load order"]</label>
                 <div class="table-wrap">
-                    <table>
-                        <thead><tr><th>Workshop ID</th><th>Load order</th><th>Files</th><th>Action</th></tr></thead>
+                    <table class="workshop-mod-table">
+                        <thead><tr><th>@PageText["Workshop item"]</th><th>@PageText["Load order"]</th><th>@PageText["Files"]</th><th>@PageText["Action"]</th></tr></thead>
                         <tbody>
                             @foreach (var file in Files.Where(file => !InactiveOnly || !file.Active))
                             {
                                 <tr @key="file.Id">
-                                    <td class="mono">@file.Id</td>
-                                    <td>@(file.Required ? "Map or total conversion" : file.Active ? "Active" : "Inactive")</td>
-                                    <td>@(file.HasContent && file.HasDescriptor ? "Content and descriptor" : file.HasContent ? "Missing descriptor" : "Missing content")</td>
+                                    <td><WorkshopModIdentity Id="@file.Id" Item="@(Details.GetValueOrDefault(file.Id) ?? Metadata.GetValueOrDefault(file.Id))" /></td>
+                                    <td>@PageText[file.Required ? "Map or total conversion" : file.Active ? "Active" : "Inactive"]</td>
+                                    <td>@PageText[file.HasContent && file.HasDescriptor ? "Content and descriptor" : file.HasContent ? "Missing descriptor" : "Missing content"]</td>
                                     <td><div class="actions">
-                                        <button disabled="@(!CanEdit || !CanAdd(file))" @onclick="() => Add.InvokeAsync([file.Id])">Add to draft</button>
-                                        <button class="danger" disabled="@(!CanEdit || file.Required)" @onclick="() => Remove.InvokeAsync(file.Id)">Remove files</button>
+                                        <button disabled="@(!CanEdit || !CanAdd(file))" @onclick="() => Add.InvokeAsync([file.Id])">@PageText["Add to draft"]</button>
+                                        <button class="danger" disabled="@(!CanEdit || file.Required)" @onclick="() => Remove.InvokeAsync(file.Id)">@PageText["Remove files"]</button>
                                     </div></td>
                                 </tr>
                             }
@@ -43,23 +44,53 @@
 @code {
     [Parameter, EditorRequired] public Guid ProfileId { get; set; }
     [Parameter, EditorRequired] public IReadOnlyList<string> DraftIds { get; set; } = [];
+    [Parameter] public IReadOnlyDictionary<string, WorkshopDetail> Details { get; set; } = new Dictionary<string, WorkshopDetail>();
     [Parameter, EditorRequired] public EventCallback<string[]> Add { get; set; }
     [Parameter, EditorRequired] public EventCallback<string> Remove { get; set; }
     [Parameter] public bool CanEdit { get; set; }
     private IReadOnlyList<InstalledWorkshopFile>? Files;
-    private bool InactiveOnly;
+    private bool InactiveOnly = true;
+    private bool Scanning;
     private string? Message;
+    private readonly CancellationTokenSource disposal = new();
+    private readonly Dictionary<string, WorkshopDetail> Metadata = new(StringComparer.Ordinal);
 
-    private void Scan()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!firstRender) return;
+        await Scan();
+        if (!disposal.IsCancellationRequested) StateHasChanged();
+    }
+
+    private async Task Scan()
+    {
+        Scanning = true;
         try
         {
             Files = Manager.InstalledWorkshopFiles(ProfileId);
             Message = Files.Count == 0 ? "No Workshop files were found in the Mods folder." : null;
         }
         catch (Exception error) { Files = null; Message = ServerManager.Error(error); }
+        StateHasChanged();
+        try
+        {
+            if (Files is null) return;
+            foreach (var batch in Files.Where(file => !file.Active && !Details.ContainsKey(file.Id)).Select(file => file.Id).Chunk(20))
+            {
+                foreach (var item in await Workshop.ReadAsync(batch, disposal.Token)) Metadata[item.Id] = item;
+                if (!disposal.IsCancellationRequested) StateHasChanged();
+            }
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or ManagerException or System.Text.Json.JsonException) { }
+        finally { Scanning = false; }
     }
 
     private bool CanAdd(InstalledWorkshopFile file) => file.HasContent && file.HasDescriptor && !file.Required && !DraftIds.Contains(file.Id);
     private Task AddComplete() => Add.InvokeAsync(Files!.Where(CanAdd).Select(file => file.Id).ToArray());
+
+    public void Dispose()
+    {
+        disposal.Cancel();
+        disposal.Dispose();
+    }
 }

@@ -30,5 +30,23 @@ public sealed class QueryTests
             await game.SendAsync(data, response.RemoteEndPoint, timeout.Token);
         }
     }
+
+    [Fact]
+    public async Task ClientQueriesThePlayerRosterAfterAChallenge()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var game = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var endpoint = (IPEndPoint)game.Client.LocalEndPoint!;
+        var count = new SteamQuery().ReadPlayerCountAsync(endpoint.Address, endpoint.Port, timeout.Token);
+        var request = await game.ReceiveAsync(timeout.Token);
+        Assert.Equal(0x55, request.Buffer[4]);
+        byte[] challenge = [255, 255, 255, 255, 0x41, 1, 2, 3, 4];
+        await game.SendAsync(challenge, request.RemoteEndPoint, timeout.Token);
+        var response = await game.ReceiveAsync(timeout.Token);
+        Assert.Equal(challenge[5..], response.Buffer[^4..]);
+        byte[] roster = [255, 255, 255, 255, 0x44, 2];
+        await game.SendAsync(roster, response.RemoteEndPoint, timeout.Token);
+        Assert.Equal(2, await count);
+    }
 }
 

@@ -1,0 +1,25 @@
+<input id="@Id" class="mono" name="ark-rcon-command" list="@(Id + "-suggestions")" autocomplete="off"
+       spellcheck="false" maxlength="4096" value="@Value" placeholder="@Placeholder" disabled="@Disabled"
+       @oninput="HandleInput" />
+<datalist id="@(Id + "-suggestions")">
+    @foreach (var command in Commands)
+    {
+        <option value="@command"></option>
+    }
+</datalist>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private Task HandleInput(ChangeEventArgs args) => ValueChanged.InvokeAsync(args.Value?.ToString() ?? "");
+
+    private static readonly string[] Commands =
+    [
+        "BanPlayer", "Broadcast", "DestroyWildDinos", "GetChat", "GetGameLog", "KickPlayer", "ListPlayers",
+        "SaveWorld", "ServerChat", "ServerChatTo", "SetMessageOfTheDay", "UnbanPlayer"
+    ];
+}

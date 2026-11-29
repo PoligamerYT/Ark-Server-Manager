@@ -17,14 +17,25 @@ public sealed record OperationNotice(Guid ProfileId, string Profile, Operation O
 
 public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamInstaller steam,
     BackupStore backups, RconClient rcon, WorkshopInstaller workshop, MetricsHistory? metrics = null, WorkshopMetadata? workshopMetadata = null,
-    ManagerOptions? options = null)
+    ManagerOptions? options = null, SteamQuery? steamQuery = null)
 {
     private readonly object gate = new();
     private bool panelMaintenance;
     private readonly Dictionary<Guid, ActiveOperation> operations = new();
     private readonly ConcurrentDictionary<Guid, ConcurrentQueue<Activity>> activity = new();
     private readonly ConcurrentDictionary<int, (DateTimeOffset At, TimeSpan Cpu, double Percent)> samples = new();
+    private readonly ConcurrentDictionary<Guid, StartupProgress> startups = new();
+    private readonly SteamQuery queryClient = steamQuery ?? new();
     private string ProfilesPath => Path.Combine(storage.Data, "profiles.json");
+
+    private sealed class StartupProgress(int pid, DateTime started, bool launchedHere)
+    {
+        public int Pid { get; } = pid;
+        public DateTime Started { get; } = started;
+        public bool LaunchedHere { get; } = launchedHere;
+        public volatile bool Ready;
+        public DateTime LastProbe;
+    }
 
     public IReadOnlyList<ServerProfile> Profiles()
     {
@@ -139,21 +150,35 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                     throw new ManagerException("Choose a directory without conflicting configuration files or create the profile without a template.");
                 if (entry.Key == "GameUserSettings")
                     WorkshopInstaller.Parse(IniDocument.Get(entry.Value, "ServerSettings", "ActiveMods"));
-                return (Path: path, Text: entry.Value);
-            }).ToArray() ?? [];
-            var written = new List<string>();
+                var text = entry.Key == "GameUserSettings" ? WriteSharedSettings(profile, null, entry.Value) : entry.Value;
+                return (Path: path, Text: text, Previous: (string?)null, Encoding: ExistingEncoding(path));
+            }).ToList() ?? [];
+            if (old is not null || templateFiles?.GetValueOrDefault("GameUserSettings") is not { Length: > 0 })
+            {
+                var path = IniPath(profile, "GameUserSettings");
+                var previous = File.Exists(path) ? File.ReadAllText(path) : null;
+                var next = old is not null || previous is null
+                    ? WriteSharedSettings(profile, old ?? new ServerProfile(), previous ?? "") : previous;
+                if (next != (previous ?? ""))
+                    files.Add((path, next, previous, ExistingEncoding(path)));
+            }
+            var written = 0;
             try
             {
                 foreach (var file in files)
                 {
-                    Storage.Write(file.Path, file.Text);
-                    written.Add(file.Path);
+                    Storage.Write(file.Path, file.Text, file.Encoding);
+                    written++;
                 }
                 Storage.Save(ProfilesPath, all);
             }
             catch
             {
-                foreach (var file in written) File.Delete(file);
+                foreach (var file in files.Take(written).Reverse())
+                {
+                    if (file.Previous is null) File.Delete(file.Path);
+                    else Storage.Write(file.Path, file.Previous, file.Encoding);
+                }
                 throw;
             }
             return profile;
@@ -469,13 +494,29 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
     {
         using var process = Locate(profile);
         var state = operations.TryGetValue(profile.Id, out var operation) ? operation.Kind.ToString() :
-            process is not null ? "Running" :
+            process is not null ? "Starting" :
             File.Exists(Executable(profile)) ? "Stopped" : "Not installed";
         if (process is null)
+        {
+            startups.TryRemove(profile.Id, out _);
             return new(state);
+        }
         try
         {
             var now = DateTimeOffset.UtcNow;
+            if (state == "Starting")
+            {
+                var progress = startups.GetOrAdd(profile.Id, _ => new(process.Id, process.StartTime.ToUniversalTime(), false));
+                if (progress.Pid != process.Id)
+                    startups[profile.Id] = progress = new(process.Id, process.StartTime.ToUniversalTime(), false);
+                if (progress.Ready)
+                    state = "Running";
+                else if (now.UtcDateTime - progress.LastProbe >= TimeSpan.FromSeconds(3))
+                {
+                    progress.LastProbe = now.UtcDateTime;
+                    _ = CheckStartupAsync(profile, progress);
+                }
+            }
             var cpu = process.TotalProcessorTime;
             var sample = samples.GetOrAdd(process.Id, (now, cpu, 0));
             if (now - sample.At >= TimeSpan.FromSeconds(1))
@@ -489,6 +530,18 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         }
         catch (InvalidOperationException) { return new(state); }
         catch (System.ComponentModel.Win32Exception) { return new(state); }
+    }
+
+    private async Task CheckStartupAsync(ServerProfile profile, StartupProgress progress)
+    {
+        try
+        {
+            if (await ServerConsoleLog.StartupCompleteAsync(NativeLogPath(profile), progress.Started) ||
+                !progress.LaunchedHere && await ServerConsoleLog.StartupCompleteAsync(ConsoleLogPath(profile.Id), progress.Started) ||
+                !progress.LaunchedHere && await queryClient.ReadAsync(LocalAddress(profile), profile.QueryPort, CancellationToken.None) is not null)
+                progress.Ready = true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ManagerException) { }
     }
 
     public bool StartedWithin(Guid id, TimeSpan window)
@@ -792,7 +845,25 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         lock (gate)
         {
             var path = PrepareConfigSave(id, kind, file);
-            Storage.Write(path, file.Text, ExistingEncoding(path));
+            var previous = File.Exists(path) ? File.ReadAllText(path) : null;
+            var encoding = ExistingEncoding(path);
+            List<ServerProfile>? profiles = null;
+            if (kind == "GameUserSettings")
+            {
+                var all = LoadProfiles();
+                if (UpdateSharedSettings(all, id, previous, file.Text)) profiles = all;
+            }
+            Storage.Write(path, file.Text, encoding);
+            try
+            {
+                if (profiles is not null) Storage.Save(ProfilesPath, profiles);
+            }
+            catch
+            {
+                if (previous is null) File.Delete(path);
+                else Storage.Write(path, previous, encoding);
+                throw;
+            }
             return new(file.Text, IniDocument.Version(file.Text));
         }
     }
@@ -830,6 +901,9 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 return (Change: change, Path: path, change.Draft.Text, Previous: File.Exists(path) ? File.ReadAllText(path) : null,
                     Encoding: ExistingEncoding(path));
             }).ToArray();
+            var profilesChanged = automation.Count > 0;
+            foreach (var item in prepared.Where(item => item.Change.Kind == "GameUserSettings"))
+                profilesChanged |= UpdateSharedSettings(profiles, item.Change.ProfileId, item.Previous, item.Text);
             if (workshopBackup)
             {
                 var timestamp = DateTimeOffset.UtcNow;
@@ -850,7 +924,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                     Storage.Write(item.Path, item.Text, item.Encoding);
                     written++;
                 }
-                if (automation.Count > 0)
+                if (profilesChanged)
                     Storage.Save(ProfilesPath, profiles);
             }
             catch (Exception original) when (written > 0)
@@ -917,6 +991,51 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
     private sealed record WorkshopConfigBackup(DateTimeOffset Timestamp, WorkshopConfigEntry[] Files);
     private sealed record WorkshopConfigEntry(string Kind, string? Previous, string AppliedVersion);
 
+    private const string SessionSettings = "SessionSettings";
+    private const string GameSession = "/Script/Engine.GameSession";
+    private const string ServerSettings = "ServerSettings";
+
+    private static string WriteSharedSettings(ServerProfile profile, ServerProfile? previous, string text)
+    {
+        Set(SessionSettings, "Port", profile.GamePort, previous?.GamePort);
+        Set(SessionSettings, "QueryPort", profile.QueryPort, previous?.QueryPort);
+        Set(ServerSettings, "RCONPort", profile.RconPort, previous?.RconPort);
+        Set(GameSession, "MaxPlayers", profile.MaxPlayers, previous?.MaxPlayers);
+        return text;
+
+        void Set(string section, string key, int value, int? previousValue)
+        {
+            var current = IniDocument.Get(text, section, key);
+            var next = value.ToString(CultureInfo.InvariantCulture);
+            if (current != next && (current is not null || previousValue.HasValue && value != previousValue))
+                text = IniDocument.Set(text, section, key, next);
+        }
+    }
+
+    private static bool UpdateSharedSettings(List<ServerProfile> profiles, Guid id, string? previous, string text)
+    {
+        var profile = profiles.Single(item => item.Id == id);
+        var updated = profile with
+        {
+            GamePort = Read(SessionSettings, "Port", profile.GamePort),
+            QueryPort = Read(SessionSettings, "QueryPort", profile.QueryPort),
+            RconPort = Read(ServerSettings, "RCONPort", profile.RconPort),
+            MaxPlayers = Read(GameSession, "MaxPlayers", profile.MaxPlayers)
+        };
+        if (updated == profile) return false;
+        updated.Validate();
+        profiles[profiles.IndexOf(profile)] = updated with { Revision = profile.Revision + 1 };
+        return true;
+
+        int Read(string section, string key, int current)
+        {
+            var next = IniDocument.Get(text, section, key);
+            if (string.IsNullOrWhiteSpace(next) || next == IniDocument.Get(previous ?? "", section, key)) return current;
+            if (int.TryParse(next, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)) return value;
+            throw new ManagerException($"{key} must be a whole number.");
+        }
+    }
+
     private string PrepareConfigSave(Guid id, string kind, ConfigFile file)
     {
         EnsureIdle(id);
@@ -932,28 +1051,47 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         return IniPath(profile, kind);
     }
 
-    public async Task<string> ReadLogAsync(Guid id, CancellationToken token)
+    public Task<string> ReadLogAsync(Guid id, CancellationToken token)
     {
-        var file = Storage.SafePath(Path.Combine(Saved(Profile(id)), "Logs", "ShooterGame.log"));
-        if (!File.Exists(file))
-            return "";
-        await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        stream.Seek(Math.Max(0, stream.Length - 48_000), SeekOrigin.Begin);
-        var truncated = stream.Position != 0;
-        using var reader = new StreamReader(stream);
-        if (truncated)
-            await reader.ReadLineAsync(token);
-        var buffer = new char[48_000];
-        var read = await reader.ReadBlockAsync(buffer.AsMemory(), token);
-        var output = new string(buffer, 0, read);
-        return string.Join("\n", output.Split('\n').Select(line =>
-            line.Contains("Password=", StringComparison.OrdinalIgnoreCase)
-                ? "[Log line omitted because it contains a password.]"
-                : line));
+        var file = NativeLogPath(Profile(id));
+        var capturing = startups.TryGetValue(id, out var progress) && progress.LaunchedHere;
+        return ServerConsoleLog.ReadAsync(ConsoleLogPath(id), file, capturing, token);
     }
+
+    private string NativeLogPath(ServerProfile profile) => Storage.SafePath(Path.Combine(Saved(profile), "Logs", "ShooterGame.log"));
+    private string ConsoleLogPath(Guid id) => Storage.SafePath(Path.Combine(storage.Data, "server-console", id.ToString("N") + ".log"));
 
     public Task<string> ConsoleAsync(Guid id, string command, CancellationToken token) =>
         SendRcon(Profile(id), command, token);
+
+    public async Task<ServerQuery?> ReadLiveQueryAsync(ServerProfile profile, CancellationToken token)
+    {
+        var address = LocalAddress(profile);
+        var infoTask = queryClient.ReadAsync(address, profile.QueryPort, token);
+        var countTask = ReadRconPlayerCountAsync(profile, address, token);
+        await Task.WhenAll(infoTask, countTask);
+        var info = await infoTask;
+        var count = await countTask;
+        if (count is null && info?.Players is null or 0)
+            count = await queryClient.ReadPlayerCountAsync(address, profile.QueryPort, token);
+        return count is { } players
+            ? new(info?.Name ?? profile.Name, info?.Map ?? profile.Map, players, info?.Slots > 0 ? info.Slots : profile.MaxPlayers)
+            : info;
+    }
+
+    private async Task<int?> ReadRconPlayerCountAsync(ServerProfile profile, IPAddress address, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            if (ReadRconSettings(profile) is not { } settings || string.IsNullOrWhiteSpace(settings.Password)) return null;
+            var reply = await rcon.SendAsync(address, settings.Port, settings.Password, "ListPlayers", timeout.Token);
+            return RconClient.CountPlayers(reply);
+        }
+        catch (Exception error) when (error is ManagerException or IOException or SocketException or UnauthorizedAccessException) { return null; }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+    }
 
     public IReadOnlyList<RemoteConsoleTarget> RemoteConsoles() =>
         (options?.RemoteConsoles ?? []).Where(target => !string.IsNullOrWhiteSpace(target.Name) &&
@@ -1086,7 +1224,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 return;
             case Operation.RemoveMod:
                 RequireStopped(profile);
-                RemoveInstalledMod(profile, argument);
+                RemoveWorkshopMod(profile, argument);
                 return;
             case Operation.OpenGameFirewall:
             case Operation.RemoveGameFirewall:
@@ -1118,7 +1256,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         return true;
     }
 
-    private void RemoveInstalledMod(ServerProfile profile, string? id)
+    private void RemoveWorkshopMod(ServerProfile profile, string? id)
     {
         if (WorkshopInstaller.Parse(id) is not [var mod] || mod != id || mod == profile.MapWorkshopId || mod == profile.TotalConversionId)
             throw new ManagerException("Select one Workshop mod. Change the profile map or total conversion before removing its files.");
@@ -1126,27 +1264,41 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         var mods = Path.Combine(root, "ShooterGame", "Content", "Mods");
         var folder = Storage.SafePath(Path.Combine(mods, mod));
         var descriptor = Storage.SafePath(folder + ".mod");
-        if (!Directory.Exists(folder) && !File.Exists(descriptor)) throw new ManagerException("No installed files were found for this mod.");
-        var retired = Storage.SafePath(Path.Combine(root, "manager-removed-mods", mod + "-" + Guid.NewGuid().ToString("N")));
+        var hasFolder = Directory.Exists(folder);
+        var hasDescriptor = File.Exists(descriptor);
         var config = ReadConfig(profile.Id, "GameUserSettings").Text;
         var current = WorkshopInstaller.Parse(IniDocument.Get(config, "ServerSettings", "ActiveMods"));
         var remaining = current.Where(item => item != mod).ToArray();
         var path = IniPath(profile, "GameUserSettings");
+        if (!hasFolder && !hasDescriptor)
+        {
+            if (current.Length == remaining.Length)
+                throw new ManagerException("This mod has no installed files and is not in the load order.");
+            SaveLoadOrder();
+            return;
+        }
+        var retired = Storage.SafePath(Path.Combine(root, "manager-removed-mods", mod + "-" + Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(retired);
         var movedFolder = Path.Combine(retired, mod);
         var movedDescriptor = movedFolder + ".mod";
         try
         {
-            if (Directory.Exists(folder)) Directory.Move(folder, movedFolder);
-            if (File.Exists(descriptor)) File.Move(descriptor, movedDescriptor);
-            if (current.Length != remaining.Length)
-                Storage.Write(path, IniDocument.Set(config, "ServerSettings", "ActiveMods", remaining.Length == 0 ? null : string.Join(",", remaining)), ExistingEncoding(path));
+            if (hasFolder) Directory.Move(folder, movedFolder);
+            if (hasDescriptor) File.Move(descriptor, movedDescriptor);
+            SaveLoadOrder();
         }
         catch
         {
             if (File.Exists(movedDescriptor)) File.Move(movedDescriptor, descriptor);
             if (Directory.Exists(movedFolder)) Directory.Move(movedFolder, folder);
             throw;
+        }
+
+        void SaveLoadOrder()
+        {
+            if (current.Length == remaining.Length) return;
+            var next = IniDocument.Set(config, "ServerSettings", "ActiveMods", remaining.Length == 0 ? null : string.Join(",", remaining));
+            Storage.Write(path, next, ExistingEncoding(path));
         }
     }
 
@@ -1241,12 +1393,12 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         using var existing = Locate(profile);
         if (existing is not null)
             throw new ManagerException("This server is already running.");
-        var profileUsesRcon = RconEnabled(profile.Id);
+        var rconPort = ReadRconSettings(profile)?.Port;
         foreach (var other in Profiles().Where(other => other.Id != profile.Id))
         {
             var ports = new[] { profile.GamePort, profile.GamePort + 1, profile.QueryPort };
             if (!ports.Intersect([other.GamePort, other.GamePort + 1, other.QueryPort]).Any() &&
-                !(profileUsesRcon && profile.RconPort == other.RconPort && RconEnabled(other.Id)))
+                !(rconPort is not null && rconPort == ReadRconSettings(other)?.Port))
                 continue;
             using var process = Locate(other);
             lock (gate)
@@ -1269,6 +1421,9 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             Directory.CreateDirectory(cluster);
         LocalAddress(profile);
         var command = platform.GameCommand(executable, ResolveLaunchProfile(profile), cluster);
+        command.RedirectStandardOutput = true;
+        command.RedirectStandardError = true;
+        var consolePath = ConsoleLogPath(profile.Id);
         if (profile.ProceduralMapName.Length > 0)
         {
             const string section = "/Script/ShooterGame.ShooterGameMode";
@@ -1279,6 +1434,9 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 Storage.Write(path, configured, ExistingEncoding(path));
         }
         var processStarted = Process.Start(command) ?? throw new ManagerException("The server process could not start.");
+        var progress = new StartupProgress(processStarted.Id, DateTime.UtcNow, true);
+        startups[profile.Id] = progress;
+        var capture = ServerConsoleLog.CaptureAsync(processStarted, consolePath, () => progress.Ready = true);
         try
         {
             if (processStarted.WaitForExit(300))
@@ -1286,10 +1444,11 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             platform.ConfigureGameProcess(processStarted, profile);
             SetIntent(profile.Id, true);
             Report(profile.Id, $"Launched process {processStarted.Id}. Check the game log for startup and readiness.");
-            _ = ObserveExitAsync(profile.Id, processStarted);
+            _ = ObserveExitAsync(profile.Id, processStarted, progress, capture);
         }
         catch
         {
+            startups.TryRemove(new KeyValuePair<Guid, StartupProgress>(profile.Id, progress));
             if (!processStarted.HasExited)
                 processStarted.Kill(entireProcessTree: true);
             processStarted.Dispose();
@@ -1297,7 +1456,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         }
     }
 
-    private async Task ObserveExitAsync(Guid profileId, Process process)
+    private async Task ObserveExitAsync(Guid profileId, Process process, StartupProgress progress, Task capture)
     {
         using (process)
         {
@@ -1306,9 +1465,12 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 await process.WaitForExitAsync();
                 samples.TryRemove(process.Id, out _);
                 Report(profileId, $"Process {process.Id} exited with code {process.ExitCode} (0x{process.ExitCode:X8}).");
+                await capture.WaitAsync(TimeSpan.FromSeconds(2));
             }
             catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception) { }
+            catch (TimeoutException) { }
+            finally { startups.TryRemove(new KeyValuePair<Guid, StartupProgress>(profileId, progress)); }
         }
     }
 
@@ -1357,22 +1519,26 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         }
     }
 
-    private bool RconEnabled(Guid id) =>
-        bool.TryParse(IniDocument.Get(ReadConfig(id, "GameUserSettings").Text, "ServerSettings", "RCONEnabled"), out var enabled) && enabled;
+    private (int Port, string Password)? ReadRconSettings(ServerProfile profile)
+    {
+        var path = IniPath(profile, "GameUserSettings");
+        var text = File.Exists(path) ? File.ReadAllText(path) : "";
+        if (!bool.TryParse(IniDocument.Get(text, ServerSettings, "RCONEnabled"), out var enabled) || !enabled)
+            return null;
+        var configured = IniDocument.Get(text, ServerSettings, "RCONPort");
+        var port = int.TryParse(configured, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed is >= 1 and <= 65535
+            ? parsed : profile.RconPort;
+        return (port, IniDocument.Get(text, ServerSettings, "ServerAdminPassword")?.Trim('"') ?? "");
+    }
 
     private async Task<string> SendRcon(ServerProfile profile, string command, CancellationToken token)
     {
         using var process = Locate(profile);
         if (process is null)
             throw new ManagerException("Start the server before connecting to RCON.");
-        var text = ReadConfig(profile.Id, "GameUserSettings").Text;
-        if (!bool.TryParse(IniDocument.Get(text, "ServerSettings", "RCONEnabled"), out var enabled) || !enabled)
+        if (ReadRconSettings(profile) is not { } settings)
             throw new ManagerException("Enable RCON in GameUserSettings.ini before starting the server.");
-        var configPort = IniDocument.Get(text, "ServerSettings", "RCONPort");
-        if (!int.TryParse(configPort, NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port != profile.RconPort)
-            throw new ManagerException("Set the same RCON port in Administration and GameUserSettings.ini.");
-        var password = IniDocument.Get(text, "ServerSettings", "ServerAdminPassword")?.Trim('"') ?? "";
-        return await rcon.SendAsync(LocalAddress(profile), port, password, command, token);
+        return await rcon.SendAsync(LocalAddress(profile), settings.Port, settings.Password, command, token);
     }
 
     public static IReadOnlyList<string> LocalAddresses() => NetworkInterface.GetAllNetworkInterfaces()

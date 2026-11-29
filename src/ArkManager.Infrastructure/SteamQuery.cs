@@ -35,6 +35,29 @@ public sealed class SteamQuery
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
     }
 
+    public async Task<int?> ReadPlayerCountAsync(IPAddress address, int port, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(750));
+        using var client = new UdpClient();
+        client.Connect(address, port);
+        byte[] request = [255, 255, 255, 255, 0x55, 255, 255, 255, 255];
+        try
+        {
+            await client.SendAsync(request.AsMemory(), timeout.Token);
+            var reply = (await client.ReceiveAsync(timeout.Token)).Buffer;
+            if (reply.Length == 9 && Header(reply) && reply[4] == 0x41)
+            {
+                reply.AsSpan(5).CopyTo(request.AsSpan(5));
+                await client.SendAsync(request.AsMemory(), timeout.Token);
+                reply = (await client.ReceiveAsync(timeout.Token)).Buffer;
+            }
+            return Header(reply) && reply.Length >= 6 && reply[4] == 0x44 ? reply[5] : null;
+        }
+        catch (SocketException) { return null; }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+    }
+
     private static bool Header(ReadOnlySpan<byte> data) => data.Length >= 5 &&
         BinaryPrimitives.ReadInt32LittleEndian(data) == -1;
 

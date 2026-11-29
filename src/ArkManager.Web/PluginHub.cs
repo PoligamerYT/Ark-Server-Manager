@@ -8,7 +8,7 @@ namespace ArkManager.Web;
 
 public sealed record PluginStatus(string Code, string Name, bool Enabled, string Status, DateTimeOffset? Updated);
 
-public sealed class PluginHub(ManagerOptions options, ServerManager manager, SteamQuery query, Storage storage, ILogger<PluginHub> logger) : BackgroundService
+public sealed class PluginHub(ManagerOptions options, ServerManager manager, Storage storage, ILogger<PluginHub> logger) : BackgroundService
 {
     private readonly object gate = new();
     private readonly Dictionary<string, PluginStatus> states = new(StringComparer.OrdinalIgnoreCase);
@@ -170,7 +170,7 @@ public sealed class PluginHub(ManagerOptions options, ServerManager manager, Ste
                     int? players = null;
                     if (status.Pid is not null)
                     {
-                        try { players = (await query.ReadAsync(ServerManager.LocalAddress(profile), profile.QueryPort, token))?.Players; }
+                        try { players = (await manager.ReadLiveQueryAsync(profile, token))?.Players; }
                         catch (Exception exception) when (!token.IsCancellationRequested &&
                             exception is ManagerException or System.Net.Sockets.SocketException or OperationCanceledException) { }
                     }

@@ -1,10 +1,40 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ArkManager.Core;
 
 namespace ArkManager.Infrastructure;
 
-public sealed record WorkshopDetail(string Id, string Title, int? AppId, DateTimeOffset? Updated);
+public sealed record WorkshopDetail(string Id, string Title, int? AppId, DateTimeOffset? Updated,
+    string? PreviewUrl = null, string? Description = null)
+{
+    private static readonly Regex Markup = new(@"\[/?(?:b|i|u|s|spoiler|noparse|h[1-3]|url|img|list|olist|\*|quote|code|table|tr|th|td)(?:=[^\]\r\n]*)?\]",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SafePreviewUrl => Preview(PreviewUrl);
+
+    internal static string? Preview(string? raw)
+    {
+        if (raw is not { Length: <= 2048 } || !Uri.TryCreate(raw, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length > 0) return null;
+        return uri.IdnHost.Equals("steamusercontent.com", StringComparison.OrdinalIgnoreCase) ||
+            uri.IdnHost.EndsWith(".steamusercontent.com", StringComparison.OrdinalIgnoreCase) ||
+            uri.IdnHost.EndsWith(".steamstatic.com", StringComparison.OrdinalIgnoreCase) ||
+            uri.IdnHost is "steamuserimages-a.akamaihd.net" or "steamcdn-a.akamaihd.net" ? uri.AbsoluteUri : null;
+    }
+
+    internal static string? Summary(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var cleaned = Markup.Replace(WebUtility.HtmlDecode(raw[..Math.Min(raw.Length, 4096)]), "").Trim();
+        return cleaned.Length switch { 0 => null, > 1500 => cleaned[..1500] + "…", _ => cleaned };
+    }
+
+    internal static string? StringProperty(JsonElement item, string name) =>
+        item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+}
 
 public sealed class WorkshopMetadata
 {
@@ -39,7 +69,8 @@ public sealed class WorkshopMetadata
                 DateTimeOffset? update = item.TryGetProperty("time_updated", out var time) &&
                     time.TryGetInt64(out var seconds) && seconds is > 0 and <= 253402300799L
                         ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
-                items.Add(new(id, title, app, update));
+                items.Add(new(id, title, app, update, WorkshopDetail.Preview(WorkshopDetail.StringProperty(item, "preview_url")),
+                    WorkshopDetail.Summary(WorkshopDetail.StringProperty(item, "description"))));
             }
         }
         return items;

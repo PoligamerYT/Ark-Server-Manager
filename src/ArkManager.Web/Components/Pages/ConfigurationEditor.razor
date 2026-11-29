@@ -128,6 +128,7 @@
                     @foreach (var entry in group)
                     {
                         var value = Value(entry);
+                        var shared = SharedValue(entry);
                         var dependency = RequiredSetting(entry);
                         var enabled = IsEnabled(dependency);
                         var sensitive = entry.Key.Contains("Password", StringComparison.OrdinalIgnoreCase);
@@ -149,7 +150,7 @@
                                 {
                                     <input type="@(sensitive ? "password" : entry.Type.StartsWith("int") || entry.Type.StartsWith("float") || entry.Type.StartsWith("double") ? "number" : "text")"
                                            name="@($"ark-config-{entry.Section}-{entry.Key}")" autocomplete="@(sensitive ? "section-arkconfig new-password" : "off")"
-                                           step="@(entry.Type.StartsWith("int") ? "1" : "any")" value="@LegacySettingRules.ToEditor(entry, value)" disabled="@(!enabled)"
+                                           step="@(entry.Type.StartsWith("int") ? "1" : "any")" value="@LegacySettingRules.ToEditor(entry, value ?? shared)" disabled="@(!enabled)"
                                            min="@entry.Minimum?.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                            max="@entry.Maximum?.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                            placeholder="@entry.Default" @onchange="e => Change(entry, e.Value?.ToString())" />
@@ -158,7 +159,7 @@
                             <small>@entry.Key · [@entry.Section]</small>
                             @if (entry.Units is not null) { <small>@entry.Units</small> }
                             @if (!enabled) { <small>Enable @SettingTitle(dependency!.Property) to edit this value.</small> }
-                            @if (value is not null)
+                            @if (value is not null || shared is not null && shared != entry.Default)
                             { <button class="text-button" @onclick="() => Change(entry, null)">@PageText["Reset to game default"]</button> }
                         </div>
                     }
@@ -176,8 +177,10 @@
     [Parameter] public bool CanEdit { get; set; }
     [Parameter] public string? InitialLegacyProfile { get; set; }
     [Parameter] public EventCallback OnProfilePreviewed { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
     private string Kind = "GameUserSettings";
     private bool TemplateMode => ReadTemplateConfig is not null;
+    private ServerProfile? SavedProfile;
 
     public IEnumerable<KeyValuePair<string, string>> TemplateDrafts()
     {
@@ -213,6 +216,20 @@
 
     private string? Value(SettingEntry entry) => sections.TryGetValue(entry.Section, out var values) &&
         values.TryGetValue(entry.Key, out var value) ? value : null;
+
+    private string? SharedValue(SettingEntry entry)
+    {
+        if (SavedProfile is not { } profile || entry.File != "GameUserSettings") return null;
+        int? value = (entry.Section, entry.Key) switch
+        {
+            ("SessionSettings", "Port") => profile.GamePort,
+            ("SessionSettings", "QueryPort") => profile.QueryPort,
+            ("ServerSettings", "RCONPort") => profile.RconPort,
+            ("/Script/Engine.GameSession", "MaxPlayers") => profile.MaxPlayers,
+            _ => null
+        };
+        return value?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
     private string Search = "";
     private bool Raw;
     private bool Advanced;
@@ -224,7 +241,11 @@
 
     protected override void OnInitialized()
     {
-        if (!TemplateMode) Sources = Manager.Profiles().Where(profile => profile.Id != ProfileId).ToArray();
+        if (!TemplateMode)
+        {
+            SavedProfile = Manager.Profile(ProfileId);
+            Sources = Manager.Profiles().Where(profile => profile.Id != ProfileId).ToArray();
+        }
         RefreshPresets();
         Load();
         if (InitialLegacyProfile is { } profile)
@@ -361,7 +382,7 @@
         catch (Exception ex) { Message = ServerManager.Error(ex); IsError = true; }
     }
 
-    private void Save()
+    private async Task Save()
     {
         try
         {
@@ -370,6 +391,11 @@
             drafts[Kind] = (Original, Original.Text);
             Message = "Configuration saved.";
             IsError = false;
+            if (!TemplateMode)
+            {
+                SavedProfile = Manager.Profile(ProfileId);
+                await OnSaved.InvokeAsync();
+            }
         }
         catch (Exception ex) { Message = ServerManager.Error(ex); IsError = true; }
     }
@@ -378,6 +404,7 @@
     {
         try
         {
+            if (string.IsNullOrEmpty(value) && SharedValue(entry) is not null) value = entry.Default;
             if (!string.IsNullOrEmpty(value))
             {
                 var type = entry.Type.TrimEnd('?');

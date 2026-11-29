@@ -1,14 +1,33 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const baseURL = process.env.ARK_TEST_URL ?? 'http://127.0.0.1:5080';
+const lanUrl = new URL(baseURL);
+const checkLan = lanUrl.protocol === 'http:' && lanUrl.hostname === '127.0.0.1';
+const browser = await chromium.launch({ channel: 'msedge', headless: true,
+    args: checkLan ? ['--host-resolver-rules=MAP ark-manager.lan 127.0.0.1', '--no-proxy-server'] : [] });
 const password = process.env.ARK_TEST_PASSWORD;
 assert.ok(password, 'Set ARK_TEST_PASSWORD for a disposable instance with CommunityWorkshop__Enabled=false.');
 const page = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 }, acceptDownloads: true });
 const failures = [];
 page.on('pageerror', error => failures.push(error.message));
 try {
+    if (checkLan) {
+        lanUrl.hostname = 'ark-manager.lan';
+        const lan = await browser.newPage({ baseURL: lanUrl.href });
+        await lan.goto('/community-workshop?login=1');
+        await lan.getByLabel('Email address', { exact: true }).waitFor();
+        const status = await lan.evaluate(async () => {
+            const form = document.querySelector('#community-email').form;
+            const data = new URLSearchParams(new FormData(form));
+            data.set('action', 'otp-send');
+            data.set('email', 'invalid-address');
+            const response = await fetch(form.getAttribute('action'), { method: 'POST', body: data });
+            return new URL(response.url).searchParams.get('status');
+        });
+        assert.equal(status, 'email');
+        await lan.close();
+    }
     await page.goto('/community-workshop');
     await page.getByText('Community catalog is offline. Official Server Settings is still available.').waitFor();
     await page.getByText('Subscribed', { exact: true }).waitFor();

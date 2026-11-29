@@ -1,0 +1,25 @@
+<div class="workshop-mod">
+    <div class="workshop-mod-art" aria-hidden="true">
+        <span>◈</span>
+        @if (Item?.SafePreviewUrl is { } preview)
+        {
+            <img src="@preview" alt="" loading="lazy" referrerpolicy="no-referrer" />
+        }
+    </div>
+    <div class="workshop-mod-copy">
+        <a href="@($"https://steamcommunity.com/sharedfiles/filedetails/?id={Id}")" target="_blank" rel="noopener noreferrer">@(Item?.Title ?? Id)</a>
+        @if (Item is { } item && item.Title != Id)
+        {
+            <small class="muted">@Id</small>
+        }
+        @if (Item?.Description is { Length: > 0 } description)
+        {
+            <p title="@description">@description</p>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter] public WorkshopDetail? Item { get; set; }
+}

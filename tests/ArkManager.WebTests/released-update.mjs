@@ -22,7 +22,9 @@ try {
         data: { name: "Native release verification" }
     });
     assert.ok(created.ok(), "Could not persist the test profile.");
-    const saved = await (await page.request.get("/api/profiles")).json();
+    const readProfiles = async () => (await (await page.request.get("/api/profiles")).json())
+        .map(profile => ({ tekWrapperInstallPending: false, ...profile }));
+    const saved = await readProfiles();
     assert.ok(saved.some(profile => profile.name === "Native release verification"));
 
     await page.getByRole("button", { name: "Manager settings", exact: true }).click();
@@ -30,12 +32,12 @@ try {
     await page.getByRole("link", { name: `GitHub release ${current}` }).waitFor();
     await page.getByRole("button", { name: "Update now", exact: true }).click();
     await page.getByText(`Installed version ${current}`, { exact: true }).waitFor({ timeout: 180_000 });
-    assert.deepEqual(await (await page.request.get("/api/profiles")).json(), saved);
+    assert.deepEqual(await readProfiles(), saved);
     assert.equal((await (await page.request.get("/api/manager-update")).json()).history[0].phase, "Completed");
 
     await page.getByRole("button", { name: "Roll back panel binaries", exact: true }).click();
     await page.getByText(`Installed version ${previous}`, { exact: true }).waitFor({ timeout: 120_000 });
-    assert.deepEqual(await (await page.request.get("/api/profiles")).json(), saved);
+    assert.deepEqual(await readProfiles(), saved);
     assert.equal((await (await page.request.get("/api/manager-update")).json()).history[0].phase, "Rolled back");
     console.log(`Verified native browser update ${previous} to ${current} and rollback with the same profile and session.`);
 } finally {

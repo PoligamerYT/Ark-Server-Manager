@@ -86,7 +86,7 @@
                         }
                     </div>
                 </section>
-                <WorkshopBrowser CanEdit="true" GameAppId="draft.GameAppId" DraftIds="ParsedMods" AddItem="AddMod" />
+                <WorkshopBrowser CanEdit="true" GameAppId="draft.GameAppId" DraftIds="ParsedMods" AddItem="@(item => AddMod(item.Id))" />
                 break;
             case "Scheduler":
                 <section class="panel">
