@@ -97,8 +97,15 @@ public sealed class ScheduleStore(Storage storage, ServerManager manager)
     }
 
     public void CopyTemplateSchedules(Guid profileId, IReadOnlyList<Schedule> templates)
+        => CopyTemplateSchedules(profileId, templates, null);
+
+    public void CopyTemplateSchedules(Guid profileId, IReadOnlyList<Schedule> templates, Action? applySettings)
     {
-        if (templates.Count == 0) return;
+        if (templates.Count == 0)
+        {
+            applySettings?.Invoke();
+            return;
+        }
         manager.Profile(profileId);
         var now = DateTimeOffset.UtcNow;
         var copies = templates.Select(task => task with
@@ -110,10 +117,29 @@ public sealed class ScheduleStore(Storage storage, ServerManager manager)
         lock (gate)
         {
             var all = Load();
-            all.AddRange(copies);
-            Storage.Save(Location, all);
+            var original = all.ToArray();
+            foreach (var task in copies)
+            {
+                if (applySettings is not null && all.Any(existing => existing.ProfileId == profileId && MatchesTemplateSchedule(existing, task)))
+                    continue;
+                all.Add(task);
+            }
+            var changed = all.Count != original.Length;
+            if (changed) Storage.Save(Location, all);
+            try { applySettings?.Invoke(); }
+            catch
+            {
+                if (changed) Storage.Save(Location, original);
+                throw;
+            }
         }
     }
+
+    public static bool MatchesTemplateSchedule(Schedule existing, Schedule template) =>
+        existing.Operation == template.Operation && existing.IntervalMinutes == template.IntervalMinutes &&
+        existing.LocalTime == template.LocalTime && existing.TimeZoneId == template.TimeZoneId &&
+        existing.Message == template.Message && existing.IsPaused == template.IsPaused &&
+        (existing.Weekdays ?? []).Order().SequenceEqual((template.Weekdays ?? []).Order());
 
     public void Delete(Guid profileId, Guid taskId)
     {

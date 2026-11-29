@@ -16,11 +16,19 @@
     <header class="community-header">
         <a class="community-brand" href="@(LocalAdmin ? "/" : "/login")" data-enhance-nav="false"><img src="asm.ico" alt="" /> ARK Server Manager</a>
         <nav class="community-nav" aria-label="@PageText["Community Workshop"]">
-            <a href="@Root">@PageText["Discover"]</a><a href="@(Root + "?publish=1")">@PageText["Publish Template"]</a>
-            @if (LocalAdmin) { <a href="@(Root + "?installed=1")">@PageText["Installed templates"]</a> }
+            <a href="@Root" aria-current="@(IsDiscover ? "page" : null)">@PageText["Discover"]</a>
+            <a href="@(Root + "?publish=1")" aria-current="@(Publish == "1" ? "page" : null)">@PageText["Publish Template"]</a>
+            @if (LocalAdmin || SignedIn)
+            {
+                <a href="@(Root + "?installed=1")" aria-current="@(Installed == "1" ? "page" : null)">@PageText["Installed templates"]</a>
+            }
+            @if (CanModerate)
+            {
+                <a href="@(Root + "?moderate=1")" aria-current="@(Moderate == "1" ? "page" : null)">@PageText["Moderation"]</a>
+            }
             @if (SignedIn)
             {
-                <a href="@(Root + "?account=1")">@PageText["My Workshop"]</a>
+                <a href="@(Root + "?account=1")" aria-current="@(Account == "1" ? "page" : null)">@PageText["My Workshop"]</a>
                 <form method="post" action="@ActionUrl"><AntiforgeryToken /><button name="action" value="signout">@PageText["Sign out"]</button></form>
             }
             else { <a href="@(Root + "?login=1")">@PageText["Continue with Email"]</a> }
@@ -30,7 +38,7 @@
     @if (Notice is { } notice && Status is not ("rating-saved" or "rating-removed" or "comment-posted" or "comment-removed"))
     { <p class="notice @(Success ? "" : "error")" role="status">@PageText[notice]</p> }
     @if (CloudError is { } cloudError) { <p class="notice error" role="status">@PageText[cloudError]</p> }
-    @if (Publish == "1" && !LocalAdmin)
+    @if (Publish == "1" && !Editing && !LocalAdmin)
     {
         <section class="panel community-narrow">
             <h2>@PageText["Publish Template"]</h2>
@@ -38,7 +46,7 @@
             <a class="community-button" href="/login" data-enhance-nav="false">@PageText["Sign in as administrator"]</a>
         </section>
     }
-    else if (Publish == "1" && PrivateTemplates.Count == 0)
+    else if (Publish == "1" && !Editing && PrivateTemplates.Count == 0)
     {
         <section class="panel community-narrow">
             <h2>@PageText["Publish Template"]</h2>
@@ -79,17 +87,26 @@
     else if (Publish == "1")
     {
         <section class="panel">
-            <h2>@PageText[Detail is null ? "Publish Template" : "Submit a new version"]</h2>
+            <h2>@PageText[Editing ? "Edit template" : "Publish Template"]</h2>
+            @if (Editing && Detail?.Pending == true && CanEdit)
+            {
+                <p>@PageText["There is a version awaiting review."]</p>
+                <a class="button" href="@ItemLink(ListingId!)">@PageText["Back to template"]</a>
+            }
+            else if (!Editing || (CanEdit && ReleaseSettings is not null))
+            {
             <form class="community-fields" method="post" action="@ActionUrl" enctype="multipart/form-data" data-community-media-form>
-                    <AntiforgeryToken /><input name="id" type="hidden" value="@Id" />
-                    <label>@PageText["My private template"]
-                        <select name="template" required>
-                            <option value="">@PageText["Choose a template"]</option>
-                            @foreach (var option in PrivateTemplates)
-                            { <option value="@option.Key" selected="@(SelectedPrivateKey == option.Key)">@option.Name</option> }
-                        </select>
-                    </label>
-                    <p>@PageText["Shareable settings are included automatically. Private values stay on this manager."]</p>
+                    <AntiforgeryToken /><input name="id" type="hidden" value="@ListingId" />
+                    @if (!Editing)
+                    {
+                        @PrivateSource(required: true)
+                        <p>@PageText["Shareable settings are included automatically. Private values stay on this manager."]</p>
+                    }
+                    else
+                    {
+                        <input type="hidden" name="base-version" value="@Detail!.Item.Version" />
+                        <p>@PageText["Your changes will become public after the new version is approved."]</p>
+                    }
                     <div class="community-grid">
                         <label>@PageText["Title"] <input name="title" value="@Detail?.Item.Title" maxlength="100" required /></label>
                         <label>@PageText["Category"] <select name="category">
@@ -101,38 +118,104 @@
                     </div>
                     <label>@PageText["Description"] <textarea name="description" maxlength="1800" rows="4" required>@Detail?.Item.Description</textarea></label>
                     <label>@PageText["Changelog"] <textarea name="changelog" maxlength="700" rows="2"></textarea></label>
-                    <label class="community-check"><input name="share-mods" type="checkbox" value="1" /> @PageText["Share Workshop mods in load order"]</label>
+                    @if (Editing)
+                    {
+                        <h3>@PageText["Template settings"]</h3>
+                        <p>@PageText["Leave a setting blank to omit it from the template."]</p>
+                        <div class="community-grid community-edit-settings">
+                            @foreach (var setting in CommunityPreset.Settings)
+                            {
+                                var value = ReleaseSettings!.TryGetValue(setting.Index, out var current) ? setting.Display(current) : "";
+                                var name = $"setting-{setting.Index}";
+                                @if (IsBuiltin && setting.Index == 0)
+                                {
+                                    <input type="hidden" name="@name" value="@value" />
+                                }
+                                else
+                                {
+                                    <label>@PageText.Setting(setting.Name, setting.Name)
+                                        @if (setting.Boolean)
+                                        {
+                                            <select name="@name">
+                                                <option value="" selected="@(value == "")">@PageText["Game default"]</option>
+                                                <option value="True" selected="@(value == "True")">@PageText["True"]</option>
+                                                <option value="False" selected="@(value == "False")">@PageText["False"]</option>
+                                            </select>
+                                        }
+                                        else
+                                        {
+                                            <input type="number" name="@name" value="@value" step="any"
+                                                   min="@Invariant(setting.Min)" max="@Invariant(setting.Max)"
+                                                   placeholder="@PageText["Game default"]" />
+                                        }
+                                    </label>
+                                }
+                            }
+                        </div>
+                        <label>@PageText["Workshop IDs"]<input name="mod-ids" value="@string.Join(",", ReleaseMods)" inputmode="text" /></label>
+                        @if (PrivateTemplates.Count > 0)
+                        {
+                            <details>
+                                <summary>@PageText["Replace settings from a private template"]</summary>
+                                @PrivateSource(required: false)
+                                <label class="community-check"><input name="share-mods" type="checkbox" value="1" /> @PageText["Share Workshop mods in load order"]</label>
+                            </details>
+                        }
+                    }
+                    else
+                    {
+                        <label class="community-check"><input name="share-mods" type="checkbox" value="1" /> @PageText["Share Workshop mods in load order"]</label>
+                    }
                     @if (Cloud.MediaEnabled)
                     {
                         <label>@PageText["Screenshots (up to three)"] <input name="screenshots" type="file" accept="image/png,image/jpeg,image/webp,image/avif" multiple data-community-media /></label>
                         <p role="status" data-community-media-status></p>
                     }
+                    @if (Editing && Detail!.ReleaseForVersion(Detail.Item.Version)?.Screenshots is { Length: > 0 })
+                    {
+                        <label class="community-check"><input name="remove-screenshots" type="checkbox" value="1" /> @PageText["Remove existing screenshots"]</label>
+                    }
                     <div><button class="primary" name="action" value="publish" disabled="@(!Cloud.Enabled || Detail is not null && !CanEdit)">@PageText["Submit for review"]</button></div>
             </form>
+            }
         </section>
     }
-    else if (Installed == "1" && LocalAdmin)
+    else if (Installed == "1" && (LocalAdmin || SignedIn))
     {
         <section class="panel">
             <h2>@PageText["Installed templates"]</h2>
-            <p>@PageText["These templates appear when you create a server profile."]</p>
-            @foreach (var template in AvailableTemplates.DistinctBy(template => template.CommunityId ?? template.Key))
+            <section class="community-installed-group" aria-labelledby="installed-subscriptions">
+                <h3 id="installed-subscriptions">@PageText["Subscriptions"]</h3>
+                @if (SubscriptionRows.Count == 0)
+                { <p>@PageText["This manager has no template subscriptions."]</p> }
+                @foreach (var row in SubscriptionRows)
+                {
+                    <div class="community-line">
+                        <div>
+                            <a href="@ItemLink(row.Id)">@(row.Name == CommunityPreset.OfficialTitle ? PageText[row.Name] : row.Name)</a>
+                            @if (row.Status is "pending" or "hidden") { <small> · @PageText[row.Status]</small> }
+                        </div>
+                        @SubscriptionControl(row.Id, true, "installed", owner: row.Owned)
+                    </div>
+                }
+            </section>
+            @if (LocalAdmin)
             {
-                <div class="community-line">
-                    @if (template.CommunityId is { } communityId)
-                    {
-                        <a href="@ItemLink(communityId)">@(communityId == CommunityPreset.Builtin ? PageText[CommunityPreset.OfficialTitle] : template.Name)</a>
-                        @SubscriptionControl(communityId, true, "installed")
-                    }
-                    else
-                    {
+            <section class="community-installed-group" aria-labelledby="installed-private">
+                <h3 id="installed-private">@PageText["Private templates"]</h3>
+                @if (AvailableTemplates.All(template => template.CommunityId is not null))
+                { <p>@PageText["This manager has no private templates."]</p> }
+                @foreach (var template in AvailableTemplates.Where(template => template.CommunityId is null))
+                {
+                    <div class="community-line">
                         <a href="@PrivateLink(template.Key)">@template.Name</a>
-                        <span>@PageText["Private profile template"]</span>
-                        <a aria-label="@PageText.Format("Edit {0}", template.Name)" href="@PrivateLink(template.Key)">@PageText["Edit"]</a>
-                        <a aria-label="@PageText.Format("Publish {0}", template.Name)" href="@(Root + "?publish=1&template=" + Uri.EscapeDataString(template.Key))">@PageText["Publish"]</a>
-                    }
-                </div>
-            }
+                        <div class="community-actions">
+                            <a aria-label="@PageText.Format("Edit {0}", template.Name)" href="@PrivateLink(template.Key)">@PageText["Edit"]</a>
+                            <a aria-label="@PageText.Format("Publish {0}", template.Name)" href="@(Root + "?publish=1&template=" + Uri.EscapeDataString(template.Key))">@PageText["Publish"]</a>
+                        </div>
+                    </div>
+                }
+            </section>
             @if (AllProfiles.Count > 0)
             {
                 <h3>@PageText["Save a full profile template"]</h3>
@@ -171,36 +254,42 @@
                     </form>
                 }
             }
+            }
         </section>
     }
-    else if (Moderate == "1" && Moderation is { } queue)
+    else if (Moderate == "1")
     {
-        <section class="panel">
-            <h2>@PageText["Moderation"]</h2>
-            <p>@PageText.Format("{0} versions · {1:N0} stored template bytes · {2:N0} counted download bytes this month", queue.Usage.Releases, queue.Usage.StoredBytes, queue.Usage.MonthlyDownloadBytes)</p>
-            <p>@PageText.Format("Average {0:N0} bytes · largest {1:N0} bytes", queue.Usage.AverageBytes, queue.Usage.LargestPackage)</p>
-            <p>@PageText.Format("{0:N0} stored image bytes", queue.Usage.StoredMediaBytes)</p>
-            @if (queue.Usage.StoredBytes + queue.Usage.StoredMediaBytes >= Cloud.StorageWarningBytes ||
-                 queue.Usage.MonthlyDownloadBytes >= Cloud.DownloadWarningBytes)
-            { <p class="notice" role="status">@PageText["Workshop usage reached a configured threshold. Check project-wide usage in the Appwrite Console."]</p> }
-            <h3>@PageText["Submissions"]</h3>
-            @if (queue.Pending.Length == 0) { <p>@PageText["No submissions are awaiting review."]</p> }
-            @foreach (var entry in queue.Pending)
-            {
-                <form class="community-line" method="post" action="@ActionUrl">
-                    <AntiforgeryToken /><input name="id" type="hidden" value="@entry.Id" />
-                    <a href="@(Root + "?id=" + entry.Id)">@(entry.Id == CommunityPreset.Builtin ? PageText[entry.Title] : entry.Title)</a><button name="action" value="approve">@PageText["Approve"]</button><button name="action" value="takedown">@PageText["Hide"]</button>
-                </form>
-            }
-            <h3>@PageText["Reports"]</h3>
-            @foreach (var report in queue.Reports)
-            {
-                <form class="community-line" method="post" action="@ActionUrl">
-                    <AntiforgeryToken /><input name="id" type="hidden" value="@report.Id" />
-                    <a href="@(Root + "?id=" + report.ItemId)">@report.Reason</a><button name="action" value="dismiss">@PageText["Resolve report"]</button>
-                </form>
-            }
-        </section>
+        @if (CanModerate && Moderation is { } queue)
+        {
+            <section class="panel">
+                <h2>@PageText["Moderation"]</h2>
+                <p>@PageText.Format("{0} versions · {1:N0} stored template bytes", queue.Usage.Releases, queue.Usage.StoredBytes)</p>
+                <p>@PageText.Format("Average {0:N0} bytes · largest {1:N0} bytes", queue.Usage.AverageBytes, queue.Usage.LargestPackage)</p>
+                <p>@PageText.Format("{0:N0} stored image bytes", queue.Usage.StoredMediaBytes)</p>
+                @if (queue.Usage.StoredBytes + queue.Usage.StoredMediaBytes >= Cloud.StorageWarningBytes)
+                { <p class="notice" role="status">@PageText["Workshop usage reached a configured threshold. Check project-wide usage in the Appwrite Console."]</p> }
+                <h3>@PageText["Submissions"]</h3>
+                @if (queue.Pending.Length == 0) { <p>@PageText["No submissions are awaiting review."]</p> }
+                @foreach (var entry in queue.Pending)
+                {
+                    <form class="community-line" method="post" action="@ActionUrl">
+                        <AntiforgeryToken /><input name="id" type="hidden" value="@entry.Id" />
+                        <a href="@(Root + "?id=" + entry.Id)">@(entry.Id == CommunityPreset.Builtin ? PageText[entry.Title] : entry.Title)</a>
+                        <button name="action" value="approve">@PageText["Approve"]</button>
+                        <button name="action" value="takedown">@PageText["Hide"]</button>
+                    </form>
+                }
+                <h3>@PageText["Reports"]</h3>
+                @foreach (var report in queue.Reports)
+                {
+                    <form class="community-line" method="post" action="@ActionUrl">
+                        <AntiforgeryToken /><input name="id" type="hidden" value="@report.Id" />
+                        <a href="@(Root + "?id=" + report.ItemId)">@report.Reason</a>
+                        <button name="action" value="dismiss">@PageText["Resolve report"]</button>
+                    </form>
+                }
+            </section>
+        }
     }
     else if (Member is not null)
     {
@@ -294,26 +383,6 @@
                 }
                 <div><button name="action" value="profile">@PageText["Save profile"]</button></div>
             </form>
-            @if (member.Moderator) { <p><a href="@(Root + "?moderate=1")">@PageText["Moderation queue"]</a></p> }
-            <p><a href="@(Root + "/my-data")" data-enhance-nav="false">@PageText["Download my Workshop profile and library"]</a></p>
-            <h3>@PageText["My Uploads"]</h3>
-            @if (member.Uploads.Length == 0) { <p>@PageText["You have no uploads yet."]</p> }
-            @foreach (var entry in member.Uploads)
-            { <div class="community-line"><a href="@ItemLink(entry.Id)">@entry.Title</a><span>@PageText[entry.Status] · @VersionLabel(entry.Version)</span></div> }
-            <h3>@PageText["Subscriptions"]</h3>
-            @if (AvailableTemplates.All(template => template.CommunityId is null))
-            { <p>@PageText["This manager has no template subscriptions."]</p> }
-            @foreach (var template in AvailableTemplates.Where(template => template.CommunityId is not null).DistinctBy(template => template.CommunityId))
-            {
-                <div class="community-line">
-                    <a href="@ItemLink(template.CommunityId!)">@(template.CommunityId == CommunityPreset.Builtin ? PageText[CommunityPreset.OfficialTitle] : template.Name)</a>
-                    <span>@PageText["Subscribed"]</span>
-                </div>
-            }
-            <h3>@PageText["Favorites"]</h3>
-            @if (member.Favorites.Length == 0) { <p>@PageText["You have no favorites yet."]</p> }
-            @foreach (var entry in member.Favorites)
-            { <div class="community-line"><a href="@ItemLink(entry.Id)">@entry.Title</a><span>@VersionLabel(entry.Version)</span></div> }
         </section>
     }
 
@@ -357,7 +426,7 @@
                         @Avatar(detail.Avatar, detail.Item.Creator)
                         @CreatorByline(detail.Item, detail.PublicProfiles)
                         @StaffBadge(detail.CreatorRole, detail.CreatorModerator)
-                        <span>@PageText.Format("{0} downloads", detail.Item.Downloads)</span>
+                        <span>@SubscriberCount(detail.Item.Subscribers)</span>
                         @if (detail.Item.Status == "published" && detail.Item.Ratings > 0)
                         { <a href="#community-rating">★ @PageText.Format("{0:0.0} out of 5", detail.Item.Rating)</a> }
                     </div>
@@ -365,21 +434,19 @@
                 @if (detail.Item.Status == "published")
                 {
                     <div class="community-actions">
-                        @if (IsBuiltin) { @SubscriptionControl(CommunityPreset.Builtin, Subscribed(CommunityPreset.Builtin), mode: Variant) }
-                        else { @SubscriptionControl(detail.Item.Id, Subscribed(detail.Item.Id)) }
-                        @if (SignedIn)
-                        {
-                            <form method="post" action="@InteractionUrl">
-                                <AntiforgeryToken /><input name="id" type="hidden" value="@detail.Item.Id" />
-                                <button name="action" value="@(Favorited ? "unfavorite" : "favorite")">@PageText[Favorited ? "Remove favorite" : "Add to favorites"]</button>
-                            </form>
-                        }
+                        @SubscriptionControl(IsBuiltin ? CommunityPreset.Builtin : detail.Item.Id, Subscribed(detail.Item.Id),
+                            mode: IsBuiltin ? Variant : null, owner: Owns(detail.Item.Id))
                     </div>
+                }
+                else if (Owns(detail.Item.Id))
+                {
+                    @SubscriptionControl(detail.Item.Id, true, owner: true)
                 }
             </div>
             @if (!IsBuiltin || detail.Item.Description != CommunityPreset.OfficialEntry.Description)
             { <p class="community-copy">@detail.Item.Description</p> }
             @if (IsBuiltin) { @OfficialVariants() }
+            else if (detail.Item.Status == "published" && ReleaseSettings is not null) { @SettingsSummary(ReleaseSettings, ReleaseMods) }
             <div class="community-meta">@foreach (var value in detail.Item.Tags) { <a href="@(Root + "?tag=" + Uri.EscapeDataString(value))">@value</a> }</div>
             @if (detail.Versions.FirstOrDefault(version => version.Version == (Version ?? detail.Item.Version)) is { Screenshots.Length: > 0 } gallery)
             {
@@ -408,18 +475,21 @@
                         }</div>
                     @if (detail.Item.Status == "published" && version.Status == "published")
                     {
-                        <a class="community-button" href="@(Root + "/package?id=" + detail.Item.Id + "&version=" + version.Version)" data-enhance-nav="false">@PageText["Download"]</a>
+                        <div class="community-actions">
+                            @if (version.Version != (Version ?? detail.Item.Version))
+                            { <a href="@VersionLink(detail.Item.Id, version.Version)">@PageText["Show settings"]</a> }
+                            <a class="community-button" href="@VersionDownload(detail.Item, version.Version)" data-enhance-nav="false">@PageText["Download"]</a>
+                        </div>
                     }
                 </div>
             }
             @if (CanEdit)
             {
                 <div class="community-actions community-secondary">
-                    <a class="button" href="@(Root + "?publish=1&id=" + detail.Item.Id)">@PageText["Submit new version"]</a>
                     <a class="button community-danger-link" href="@(ItemLink(detail.Item.Id) + "&remove=1")">@PageText["Remove template"]</a>
                 </div>
             }
-            @if (Me?.Moderator == true)
+            @if (CanModerate)
             {
                 <form method="post" action="@ActionUrl" class="community-inline">
                     <AntiforgeryToken /><input name="id" type="hidden" value="@detail.Item.Id" />
@@ -571,7 +641,7 @@
                             <h3><a href="@(Root + "?id=" + entry.Id)">@(entry.Id == CommunityPreset.Builtin ? PageText[entry.Title] : entry.Title)</a></h3>
                             <p>
                                 @CreatorByline(entry, Browse?.PublicProfiles == true && (entry.Id != CommunityPreset.Builtin || Browse.Official is not null))
-                                @if (entry.Id != CommunityPreset.Builtin) { <span>· @PageText.Format("{0} downloads", entry.Downloads)</span> }
+                                @if (entry.Id != CommunityPreset.Builtin || Browse?.Official is not null) { <span>· @SubscriberCount(entry.Subscribers)</span> }
                             </p>
                             <p>@(entry.Id == CommunityPreset.Builtin ? PageText[entry.Description] : entry.Description)</p>
                         </article>
@@ -580,50 +650,13 @@
             @if (Browse?.Next is { } cursor) { <p><a href="@NextPage(cursor)">@PageText["Next page"]</a></p> }
         </section>
     }
-    @if (LocalAdmin && (IsBuiltin || Detail?.Item.Status == "published") && Publish != "1")
-    {
-        <section class="panel" id="community-apply">
-            <h2>@PageText["Apply to a server"]</h2>
-            @if (Profiles.Count == 0) { <p>@PageText["Add an ARK: Survival Evolved server profile to apply this template."]</p> }
-            else
-            {
-                <form class="community-inline" method="get" action="@Root">
-                    <input name="id" type="hidden" value="@Id" /><input name="mode" type="hidden" value="@Variant" />
-                    <input name="version" type="hidden" value="@(Version ?? Detail?.Item.Version)" />
-                    <label>@PageText["Server profile"] <select name="profile">@foreach (var profile in Profiles)
-                    { <option selected="@(Profile == profile.Id.ToString())" value="@profile.Id">@profile.Name</option> }</select></label>
-                    <button>@PageText["Preview settings"]</button>
-                </form>
-            }
-            @if (Preview is { } preview)
-            {
-                <h3>@PageText["Preview changes"]</h3>
-                @if (preview.Differences.Count == 0) { <p>@PageText["This profile already matches the template."]</p> }
-                else
-                {
-                    <p>@PageText["The server must be stopped. The manager backs up the affected settings before applying your selection."]</p>
-                    <form method="post" action="@ActionUrl">
-                        <AntiforgeryToken /><input name="id" type="hidden" value="@Id" /><input name="preview" type="hidden" value="@PreviewToken" />
-                        <div class="table-wrap"><table><thead><tr><th>@PageText["Apply"]</th><th>@PageText["Setting"]</th><th>@PageText["Current"]</th><th>@PageText["New"]</th></tr></thead><tbody>
-                            @foreach (var value in preview.Differences)
-                            {
-                                <tr><td><input aria-label="@PageText.Format("Apply {0}", PageText[value.Name])" type="checkbox" name="setting" value="@value.Index" checked /></td>
-                                    <td>@PageText[value.Name]</td><td>@(value.Before is null ? PageText["Game default"] : PageText[value.Before])</td><td>@PageText[value.After]</td></tr>
-                            }
-                        </tbody></table></div>
-                        <button class="primary community-secondary" name="action" value="apply">@PageText["Back up and apply selected settings"]</button>
-                    </form>
-                }
-            }
-        </section>
-    }
 </main>
 
 @code {
     private const string Root = CommunityEndpoints.Root;
     private const string ActionUrl = Root + "/action";
     private static readonly (string Key, string Label)[] Sorts =
-        [("recent", "Recent"), ("trending", "Trending"), ("popular", "Popular"), ("rated", "Highly rated")];
+        [("recent", "Recent"), ("popular", "Most subscribed"), ("rated", "Highly rated")];
 
     [CascadingParameter] private HttpContext? Http { get; set; }
     [SupplyParameterFromQuery] private string? Id { get; set; }
@@ -650,16 +683,32 @@
 
     private bool LocalAdmin, SignedIn;
     private bool ShowLogin => !SignedIn && (Login == "1" || Publish == "1" || Account == "1" || Moderate == "1");
+    private bool IsDiscover => Publish != "1" && Installed != "1" && Account != "1" && Moderate != "1" && !ShowLogin;
+    private bool CanModerate => SignedIn && Me is { Moderator: true, Suspended: false };
     private bool IsBuiltin => CommunityPreset.IsOfficial(Id);
-    private bool CanEdit => Detail is not null && Me?.Id == Detail.Item.OwnerId;
-    private bool Favorited => Detail?.ViewerFavorited ?? (Me?.Favorites.Any(item => item.Id == Id) == true);
-    private bool Subscribed(string id) => AvailableTemplates.Any(template => template.CommunityId == id);
+    private string? ListingId => IsBuiltin ? CommunityPreset.OfficialListingId : CommunityEndpoints.SafeId(Id);
+    private bool Editing => Publish == "1" && ListingId is not null;
+    private bool CanEdit => Me is { Suspended: false } && Detail?.Item.OwnerId == Me.Id;
+    private bool Owns(string id) => Me?.Uploads.Any(item => CanonicalId(item.Id) == CanonicalId(id)) == true ||
+        Detail is { } detail && Me?.Id == detail.Item.OwnerId && CanonicalId(detail.Item.Id) == CanonicalId(id);
+    private static string CanonicalId(string id) => CommunityPreset.IsOfficial(id) ? CommunityPreset.Builtin : id;
+    private static string EditLink(string id) => Root + "?publish=1&id=" +
+        Uri.EscapeDataString(CommunityPreset.IsOfficial(id) ? CommunityPreset.OfficialListingId : id);
+    private bool Subscribed(string id) => !LocalAdmin && SignedIn
+        ? Detail?.ViewerSubscribed == true && CanonicalId(Detail.Item.Id) == CanonicalId(id)
+        : AvailableTemplates.Any(template => template.CommunityId == CanonicalId(id));
+    private string SubscriberCount(int count) => PageText.Format(count == 1 ? "{0} subscriber" : "{0} subscribers", count);
+    private string VersionDownload(CommunityEntry entry, string version) => IsBuiltin
+        ? Root + "/package?id=" + CommunityPreset.Builtin + "&mode=" + Variant + "&version=" + version
+        : Root + "/package?id=" + entry.Id + "&version=" + version;
+    private string VersionLink(string id, string version) => ItemLink(id) + "&version=" + version + (IsBuiltin ? "&mode=" + Variant : "");
+    private static string Invariant(decimal value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
     private string Variant => Mode == "pvp" ? "pvp" : "pve";
     private string InteractionUrl => IsBuiltin && Variant == "pvp" ? ActionUrl + "?mode=pvp" : ActionUrl;
     private IReadOnlyList<ProfileTemplateOption> PrivateTemplates = [];
     private string? SelectedPrivateKey => PrivateTemplates.Any(option => option.Key == Template) ? Template : null;
     private static string PrivateLink(string key) => Root + "/private/" + Uri.EscapeDataString(key);
-    private string? CloudError, PreviewToken;
+    private string? CloudError;
     private CommunityChallenge? Challenge;
     private CommunityBrowse? Browse;
     private CommunityEntry[] CatalogEntries => string.IsNullOrEmpty(Cursor) && CommunityPreset.MatchesOfficial(Search, Category, Tag,
@@ -669,25 +718,32 @@
         ? entry with { Id = CommunityPreset.Builtin, Category = CommunityPreset.OfficialEntry.Category }
         : CommunityPreset.OfficialEntry;
     private IReadOnlyList<ProfileTemplateOption> AvailableTemplates = [];
+    private sealed record SubscriptionRow(string Id, string Name, string? Status, bool Owned);
+    private IReadOnlyList<SubscriptionRow> SubscriptionRows = [];
+    private IReadOnlyDictionary<int, decimal>? ReleaseSettings;
+    private string[] ReleaseMods = [];
     private IReadOnlyList<ServerProfile> AllProfiles = [];
     private CommunityDetail? Detail;
     private CommunityAccount? Me;
     private CommunityPublicProfile? PublicProfile;
     private CommunityModeration? Moderation;
-    private CommunityPreview? Preview;
     private IReadOnlyList<ServerProfile> Profiles = [];
     private (ServerProfile Profile, DateTimeOffset Date)[] Backups = [];
     private (string Profile, string Id, string Title, string Version, DateTimeOffset Applied, string? Update)[] InstalledItems = [];
     private bool Success => Status is "code-sent" or "signed-in" or "signed-out" or "submitted" or "saved" or "applied" or "restored" or
-        "template-ready" or "template-saved" or "template-removed" or "publication-removed" or "subscribed" or "unsubscribed";
+        "template-ready" or "template-saved" or "template-removed" or "publication-removed" or "subscribed" or "unsubscribed" or
+        "workshop-subscribed" or "workshop-unsubscribed" or "subscription-local";
     private string? Notice => State.Unprotect<CommunityEndpoints.CommunityNotice>("notice", Message)?.Text ?? Status switch
     {
         "code-sent" => "If the address can receive a code, check your inbox.",
         "template-saved" => "Private template saved.",
         "template-removed" => "Private template removed.",
         "publication-removed" => "Template removed from the Community Workshop.",
-        "subscribed" => "Template added to the new-profile picker.",
-        "unsubscribed" => "Template removed from the new-profile picker.",
+        "subscribed" => "Template added to your profile template picker.",
+        "unsubscribed" => "Template removed from your profile template picker.",
+        "workshop-subscribed" => "You subscribed to this template.",
+        "workshop-unsubscribed" => "You unsubscribed from this template.",
+        "subscription-local" => "Your manager subscription was saved. The Workshop count could not be updated.",
         "rating-saved" => "Your rating was saved.",
         "rating-removed" => "Your rating was removed.",
         "comment-posted" => "Your comment was posted.",
@@ -725,6 +781,11 @@
         LocalAdmin = Http.User.Identity?.IsAuthenticated == true;
         var session = State.Session(Http)?.Secret;
         SignedIn = session is not null;
+        Me = null;
+        Moderation = null;
+        ReleaseSettings = null;
+        ReleaseMods = [];
+        CloudError = null;
         Challenge = State.Challenge(Http);
         AvailableTemplates = Templates.List().Where(option => LocalAdmin || option.CommunityId == CommunityPreset.Builtin).ToArray();
         if (LocalAdmin)
@@ -735,16 +796,30 @@
         var token = Http.RequestAborted;
         try
         {
+            if (session is not null && Cloud.Enabled)
+            {
+                try { Me = await Cloud.Run<CommunityAccount>("account", null, session, token); }
+                catch (CommunityCloudException exception) when (exception.Status == 401)
+                {
+                    State.ClearSession(Http);
+                    session = null;
+                    SignedIn = false;
+                    CloudError = "Your Workshop session expired. Sign in again.";
+                }
+                catch (CommunityCloudException) when (Account != "1" && Moderate != "1") { }
+            }
             if (Publish == "1")
             {
-                if (!LocalAdmin) return;
-                PrivateTemplates = Templates.List().Where(option => option.CommunityId is null &&
+                if (!Editing && !LocalAdmin) return;
+                PrivateTemplates = AvailableTemplates.Where(option => option.CommunityId is null &&
                     ProfileTemplateLibrary.IsPrivateKey(option.Key)).ToArray();
-                if (PrivateTemplates.Count == 0) return;
+                if (!Editing && PrivateTemplates.Count == 0) return;
             }
-            if (Installed == "1" && LocalAdmin)
+            if (Installed == "1" && (LocalAdmin || SignedIn))
             {
-                Backups = Profiles.Select(p => (Profile: p, Date: Manager.LatestWorkshopBackup(p.Id)))
+                await ReadSubscriptions(session, token);
+                if (!LocalAdmin) return;
+                Backups = AllProfiles.Select(p => (Profile: p, Date: Manager.LatestWorkshopBackup(p.Id)))
                     .Where(item => item.Date.HasValue).Select(item => (item.Profile, item.Date!.Value)).ToArray();
                 var installed = State.Installed().Where(item => Profiles.Any(p => p.Id == item.Profile)).ToArray();
                 var latest = new Dictionary<string, CommunityEntry>();
@@ -779,31 +854,31 @@
                 catch (CommunityCloudException exception) when (exception.Status == 404 && session is not null)
                 {
                     // An older Workshop Function can only show a signed-in member their own profile.
-                    var account = await Cloud.Run<CommunityAccount>("account", null, session, token);
-                    if (account?.Id != memberId || account.Suspended) throw;
-                    PublicProfile = new(account.Id, account.Name, account.Bio, account.Avatar,
-                        account.Uploads.Where(item => item.Status == "published").ToArray(), account.Moderator, account.Role);
+                    if (Me is not { Suspended: false } memberAccount || memberAccount.Id != memberId) throw;
+                    PublicProfile = new(memberAccount.Id, memberAccount.Name, memberAccount.Bio, memberAccount.Avatar,
+                        memberAccount.Uploads.Where(item => item.Status == "published").ToArray(), memberAccount.Moderator, memberAccount.Role);
                 }
                 if (PublicProfile is null) CloudError = "This Workshop profile is unavailable.";
                 return;
             }
             if (IsBuiltin && Publish != "1")
             {
-                if (LocalAdmin && Guid.TryParse(Profile, out var target))
-                {
-                    var package = CommunityPreset.Baseline(Variant);
-                    SetPreview(target, CommunityPreset.Builtin, CommunityPreset.BuiltinVersion, package, CommunityPreset.Hash(package));
-                }
                 if (Cloud.Enabled)
                 {
                     try
                     {
                         Detail = await Cloud.Detail(CommunityPreset.OfficialListingId, session, token, CommunityEndpoints.SafeId(CommentsAfter));
                         if (Detail?.Item.Status == "removed") Detail = null;
-                        if (Detail is not null && session is not null)
-                            Me = await Cloud.Run<CommunityAccount>("account", null, session, token);
                     }
                     catch (CommunityCloudException exception) when (exception.Status != 401) { Detail = null; }
+                }
+                if (Detail is { Item.Status: "published" } officialDetail)
+                {
+                    try { await ReadRelease(officialDetail, token); }
+                    catch (CommunityCloudException) when ((Version ?? officialDetail.Item.Version) == CommunityPreset.BuiltinVersion)
+                    {
+                        ReleaseSettings = CommunityPreset.Decode(CommunityPreset.Baseline(Variant));
+                    }
                 }
                 return;
             }
@@ -812,15 +887,18 @@
                 CloudError = "Community catalog is offline. Official Server Settings is still available.";
                 return;
             }
-            if (session is not null && (Account == "1" || Moderate == "1" || CommunityEndpoints.SafeId(Id) is not null))
-                Me = await Cloud.Run<CommunityAccount>("account", null, session, token);
             if (Moderate == "1")
             {
-                Moderation = await Cloud.Run<CommunityModeration>("moderation", null, session, token);
+                if (CanModerate) Moderation = await Cloud.Run<CommunityModeration>("moderation", null, session, token);
+                else
+                {
+                    Http.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    CloudError = "Your account cannot access this page.";
+                }
                 return;
             }
             if (Account == "1") return;
-            if (CommunityEndpoints.SafeId(Id) is { } id)
+            if (ListingId is { } id)
             {
                 Detail = await Cloud.Detail(id, session, token, CommunityEndpoints.SafeId(CommentsAfter));
                 if (Detail?.Item.Status == "removed")
@@ -831,31 +909,33 @@
             }
             if (Publish == "1")
             {
-                if (Detail is not null && !CanEdit) CloudError = "Your account cannot edit this template.";
+                if (Editing)
+                {
+                    if (!CanEdit || Detail?.Item.Status is not ("published" or "pending"))
+                        CloudError = "Your account cannot edit this template.";
+                    else if (!Detail.Pending)
+                        await ReadRelease(Detail, token, editing: true);
+                }
                 return;
             }
-            if (Detail is { } entry)
+            if (Detail is not null)
             {
-                if (LocalAdmin && entry.Item.Status == "published" && Guid.TryParse(Profile, out var target))
-                {
-                    var version = Version ?? entry.Item.Version;
-                    var package = await Cloud.Download(entry.Item.Id, version, false, token, entry.ReleaseForVersion(version));
-                    SetPreview(target, entry.Item.Id, package.Version, package.Package, package.Hash, entry.Item.Title, entry.ModsForVersion(package.Version));
-                }
+                if (Detail.Item.Status == "published") await ReadRelease(Detail, token);
                 return;
             }
             Browse = await Cloud.Browse(Bounded(Search, 80), Bounded(Category, 24), Bounded(Tag, 24), Bounded(Sort, 12),
                 CommunityEndpoints.SafeId(Cursor), token);
-            if (Browse is { PublicProfiles: false, Items.Length: > 0 } legacy && session is not null)
-            {
-                var account = await Cloud.Run<CommunityAccount>("account", null, session, token);
-                if (account is not null)
-                    Browse = legacy with { Items = legacy.Items.Select(item => item.OwnerId == account.Id
-                        ? item with { Creator = account.Name } : item).ToArray() };
-            }
+            if (Browse is { PublicProfiles: false, Items.Length: > 0 } legacy && Me is { } account)
+                Browse = legacy with { Items = legacy.Items.Select(item => item.OwnerId == account.Id
+                    ? item with { Creator = account.Name } : item).ToArray() };
         }
         catch (CommunityCloudException exception)
         {
+            if (Moderate == "1" && exception.Status == 403)
+            {
+                Me = null;
+                Http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            }
             if (exception.Status == 401 && SignedIn)
             {
                 State.ClearSession(Http);
@@ -873,10 +953,53 @@
         catch (ManagerException exception) { CloudError = exception.Message; }
     }
 
-    private void SetPreview(Guid profile, string source, string version, string package, string hash, string? title = null, string[]? mods = null)
+    private async Task ReadRelease(CommunityDetail detail, CancellationToken token, bool editing = false)
     {
-        Preview = CommunityPreset.Preview(Manager, profile, source, version, package, hash, mods) with { Title = title };
-        PreviewToken = State.Protect("preview", Preview, TimeSpan.FromMinutes(10));
+        var version = editing ? detail.Item.Version : Version ?? detail.Item.Version;
+        var release = detail.ReleaseForVersion(version);
+        if (release?.Status != "published") throw new CommunityCloudException(404);
+        var download = await Cloud.Download(detail.Item.Id, version, token, release);
+        var package = IsBuiltin && !editing ? CommunityPreset.OfficialVariant(download.Package, Variant) : download.Package;
+        ReleaseSettings = CommunityPreset.Decode(package);
+        ReleaseMods = detail.ModsForVersion(version);
+        if (!editing && LocalAdmin && version == detail.Item.Version &&
+            (Owns(detail.Item.Id) || IsBuiltin && Subscribed(detail.Item.Id)) &&
+            !AvailableTemplates.Any(option => option.CommunityId == CanonicalId(detail.Item.Id) && option.Version == version))
+            await Cloud.InstallSubscription(detail, Templates, token);
+    }
+
+    private async Task ReadSubscriptions(string? session, CancellationToken token)
+    {
+        var cloudRows = Me?.Uploads ?? [];
+        if (session is not null && Me is not null && Cloud.Enabled)
+        {
+            try
+            {
+                var subscriptions = await Cloud.Run<CommunityEntry[]>("subscriptions", null, session, token) ?? [];
+                cloudRows = [.. cloudRows, .. subscriptions];
+            }
+            catch (CommunityCloudException exception) when (exception.Status != 401)
+            { CloudError = "Community updates could not be checked."; }
+        }
+        if (LocalAdmin && Cloud.Enabled)
+        {
+            foreach (var entry in cloudRows.DistinctBy(item => item.Id).Where(item => item.Status == "published" &&
+                !AvailableTemplates.Any(option => option.CommunityId == CanonicalId(item.Id) && option.Version == item.Version)))
+            {
+                try
+                {
+                    if (await Cloud.Detail(entry.Id, null, token) is { } detail)
+                        await Cloud.InstallSubscription(detail, Templates, token);
+                }
+                catch (CommunityCloudException) { CloudError = "Community updates could not be checked."; }
+            }
+            AvailableTemplates = Templates.List();
+        }
+        var localRows = LocalAdmin ? AvailableTemplates.Where(option => option.CommunityId is not null).Select(option =>
+            new SubscriptionRow(option.CommunityId!, option.CommunityId == CommunityPreset.Builtin ? CommunityPreset.OfficialTitle : option.Name,
+                null, Owns(option.CommunityId!))) : [];
+        SubscriptionRows = cloudRows.Select(item => new SubscriptionRow(CanonicalId(item.Id), item.Title, item.Status, Owns(item.Id)))
+            .Concat(localRows).DistinctBy(row => row.Id).OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
     private static string ImageUrl(string id, string? item = null, string? version = null, bool thumbnail = false) =>
@@ -923,24 +1046,56 @@
         <p>@PageText["Historical official-like settings for the original ASE network, which shut down in September 2023. Rates reflect standard play outside events. Some maps and creatures have different level limits."]</p>
         <form class="community-inline" method="get" action="@Root">
             <input type="hidden" name="id" value="@CommunityPreset.Builtin" />
+            @if (Version is not null) { <input type="hidden" name="version" value="@Version" /> }
             <label>@PageText["Variant"] <select name="mode"><option value="pve" selected="@(Variant == "pve")">PvE</option><option value="pvp" selected="@(Variant == "pvp")">PvP</option></select></label>
             <button>@PageText["Show settings"]</button>
         </form>
-        <dl class="community-grid">
-            @foreach (var (index, value) in CommunityPreset.Decode(CommunityPreset.Baseline(Variant)))
-            {
-                var setting = CommunityPreset.Settings[index];
-                <div><dt>@PageText.Setting(setting.Name, setting.Name)</dt><dd>@PageText[setting.Display(value)]</dd></div>
-            }
-        </dl>
-        <div class="community-inline">
-            <a class="community-button" href="@(Root + "/package?id=" + CommunityPreset.Builtin + "&mode=" + Variant)" data-enhance-nav="false">@PageText["Download template"]</a>
-        </div>
+        @if (ReleaseSettings is not null) { @SettingsSummary(ReleaseSettings, ReleaseMods) }
+        else if (Detail is null) { @SettingsSummary(CommunityPreset.Decode(CommunityPreset.Baseline(Variant)), []) }
+        @if (Detail is null)
+        {
+            <div class="community-inline">
+                <a class="community-button" href="@(Root + "/package?id=" + CommunityPreset.Builtin + "&mode=" + Variant)" data-enhance-nav="false">@PageText["Download template"]</a>
+            </div>
+        }
     </div>;
 
-    private RenderFragment SubscriptionControl(string id, bool subscribed, string? destination = null, string? mode = null) => @<div class="community-actions">
-        @if (subscribed) { <span class="community-subscription-state">@PageText["Subscribed"]</span> }
-        @if (LocalAdmin)
+    private RenderFragment PrivateSource(bool required) => @<label>@PageText["My private template"]
+        <select name="template" required="@required">
+            <option value="">@PageText[required ? "Choose a template" : "Use the settings above"]</option>
+            @foreach (var option in PrivateTemplates)
+            { <option value="@option.Key" selected="@(SelectedPrivateKey == option.Key)">@option.Name</option> }
+        </select>
+    </label>;
+
+    private RenderFragment SettingsSummary(IReadOnlyDictionary<int, decimal> values, string[] mods) => @<section class="community-settings-summary">
+        <h3>@PageText["Template settings"]</h3>
+        @if (values.Count == 0) { <p>@PageText["This version leaves game settings at their defaults."]</p> }
+        else
+        {
+            <dl class="community-grid">
+                @foreach (var (index, value) in values)
+                {
+                    var setting = CommunityPreset.Settings[index];
+                    <div><dt>@PageText.Setting(setting.Name, setting.Name)</dt><dd>@PageText[setting.Display(value)]</dd></div>
+                }
+            </dl>
+        }
+        @if (mods.Length > 0)
+        {
+            <h4>@PageText["Workshop mods"]</h4>
+            <ol>@foreach (var mod in mods)
+            { <li><a href="@("https://steamcommunity.com/sharedfiles/filedetails/?id=" + mod)" rel="noopener noreferrer" target="_blank">@mod</a></li> }</ol>
+        }
+    </section>;
+
+    private RenderFragment SubscriptionControl(string id, bool subscribed, string? destination = null, string? mode = null, bool owner = false) => @<div class="community-actions">
+        @if (subscribed || owner) { <span class="community-subscription-state">@PageText["Subscribed"]</span> }
+        @if (owner && Me is { Suspended: false })
+        {
+            <a class="button" href="@EditLink(id)">@PageText["Edit template"]</a>
+        }
+        else if (!owner && (LocalAdmin || SignedIn))
         {
             <form method="post" action="@ActionUrl">
                 <AntiforgeryToken />

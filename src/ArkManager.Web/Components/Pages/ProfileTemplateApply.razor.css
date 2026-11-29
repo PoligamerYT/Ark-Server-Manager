@@ -1,0 +1,12 @@
+.template-picker {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    gap: .7rem;
+}
+.template-picker > label { min-width: min(100%, 14rem); }
+.template-picker select { max-width: 100%; }
+.template-preview, .template-preview > button { margin-block-start: .9rem; }
+.panel > .notice { margin-block: .9rem 0; }
+.template-setting-location { display: block; margin-top: .2rem; overflow-wrap: anywhere; }
+.template-setting-value { white-space: pre-wrap; overflow-wrap: anywhere; }

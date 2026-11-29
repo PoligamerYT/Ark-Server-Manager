@@ -50,6 +50,7 @@ try {
     await page.getByRole("button", { name: "Save profile" }).click();
     await page.getByRole("heading", { name: fixture }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Start server" }).isDisabled(), true);
+    assert.equal(await page.getByRole("link", { name: "Download support ZIP", exact: true }).count(), 0);
     const serverNavigation = page.getByRole("navigation", { name: "Server sections" });
     const sectionPicker = serverNavigation.getByRole("combobox", { name: "More sections" });
     assert.equal(await sectionPicker.inputValue(), "");
@@ -258,7 +259,7 @@ try {
         const item = page.locator(".workshop-cards > li").filter({ has: page.locator('a[href*="id=731604991"]') });
         await item.waitFor({ timeout: 25000 });
         await item.locator('.workshop-mod-art img[src^="https://"]').waitFor();
-        assert.ok((await item.locator(".workshop-mod-copy p").textContent()).trim());
+        assert.equal(await item.locator(".workshop-mod-copy p").count(), 0);
     }
     await page.getByLabel("Import desktop Workshop cache").setInputFiles({
         name: "workshopcache_346110.json", mimeType: "application/json",
@@ -271,7 +272,7 @@ try {
     await page.getByText("Imported 1 Workshop items.").waitFor();
     await page.getByRole("searchbox", { name: "Search Workshop" }).fill("Cache fixture");
     await page.getByRole("button", { name: "Search Workshop", exact: true }).click();
-    await page.getByText("Cache fixture building tools.", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Cache fixture building tools.", { exact: true }).count(), 0);
     await page.getByRole("button", { name: "Add Cache fixture mod" }).click();
     await page.waitForFunction(() => document.querySelector('input[placeholder="Comma-separated IDs, first loaded first"]').value === "654321,123456,731604991");
     await page.getByRole("button", { name: "Remove 731604991" }).click();
@@ -294,7 +295,7 @@ try {
         await installed.getByRole("button", { name: "Scan mod files" }).click();
         const row = installed.getByRole("row").filter({ has: page.locator(`a[href*="id=${id}"]`) });
         await row.locator('.workshop-mod-art img[src^="https://"]').waitFor({ timeout: 20000 });
-        assert.ok((await row.locator(".workshop-mod-copy p").textContent()).trim());
+        assert.equal(await row.locator(".workshop-mod-copy p").count(), 0);
         assert.notEqual(await row.getByRole("link").textContent(), id);
     }
 
@@ -453,37 +454,27 @@ try {
         await page.locator('[data-ready="true"]').waitFor();
     }
 
-    await page.getByRole("button", { name: "Import server", exact: true }).first().click();
+    assert.equal(await page.getByRole("button", { name: "Import server", exact: true }).count(), 0);
     const tournament = "Tournament fixture " + Date.now();
-    await page.getByLabel("Profile file", { exact: true }).setInputFiles({
-        name: "tournament.profile", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
-            ProfileName: tournament, SOTF_Enabled: true, SOTF_EvoEventInterval: 2.5,
-            SOTF_BattleNumOfTribesToStartGame: 16, CustomGameSettings: [
-                { SectionName: "Fixture", SectionItems: [{ ItemKey: "TestRule", ItemValue: "Migrated" }] }
-            ]
-        }))
-    });
-    const previewAll = page.getByLabel("Preview settings for all three INI files");
-    await previewAll.waitFor();
-    assert.ok(await previewAll.isChecked());
-    await page.getByRole("button", { name: "Import", exact: true }).click();
-    await page.getByText(/Previewing \d+ ASM settings/).waitFor();
+    await page.getByRole("button", { name: "New profile", exact: true }).first().click();
+    await page.getByLabel("Profile name").fill(tournament);
+    await page.getByLabel("Survival of the Fittest edition").check();
+    await page.getByLabel("Evolution event interval").fill("2.5");
+    await page.getByRole("button", { name: "Save profile", exact: true }).click();
+    await page.getByRole("heading", { name: tournament }).waitFor();
+    assert.equal(await page.getByRole("link", { name: "Export profile", exact: true }).count(), 0);
     const tournamentProfile = (await (await authenticated.get("/api/profiles")).json()).find(profile => profile.name === tournament);
     assert.equal(tournamentProfile.survivalOfTheFittest, true);
     const tournamentUrl = "/api/profiles/" + tournamentProfile.id;
-    assert.equal((await (await authenticated.get(tournamentUrl + "/ini/Game")).json()).text, "");
-    await page.getByLabel("Raw editor").check();
-    assert.ok((await page.getByLabel("INI contents").inputValue()).includes("BattleNumOfTribesToStartGame=16"));
-    await page.getByRole("button", { name: "Save configuration" }).click();
-    await page.getByText("Configuration saved.").waitFor();
-    await page.getByLabel("Configuration file").selectOption("Game");
-    await page.waitForFunction(() => document.querySelector('#raw-config')?.value.includes("TestRule=Migrated"));
-    await page.getByRole("button", { name: "Save configuration" }).click();
-    await page.getByText("Configuration saved.").waitFor();
-    await page.getByRole("button", { name: "Administration", exact: true }).click();
     await page.getByText("Steam app 445400").waitFor();
     const tournamentLaunch = await (await authenticated.get(tournamentUrl + "/launch")).json();
     assert.ok(tournamentLaunch.arguments[0].includes("?EvoEventInterval=2.5"));
+    await page.getByRole("button", { name: "Configuration", exact: true }).click();
+    await page.getByLabel("Configuration file").selectOption("Game");
+    await page.getByLabel("Raw editor").check();
+    await page.getByLabel("INI contents").fill("[Fixture]\nBackupTest=True\n");
+    await page.getByRole("button", { name: "Save configuration" }).click();
+    await page.getByText("Configuration saved.").waitFor();
 
     await page.getByRole("button", { name: "Server monitor", exact: true }).click();
     await page.getByRole("heading", { name: "Server monitor", exact: true }).waitFor();
@@ -533,55 +524,18 @@ try {
     await page.getByRole("button", { name: "Open console for " + fixture, exact: true }).click();
     await page.getByRole("heading", { name: "Server console", exact: true }).waitFor();
 
-    const csrf = { RequestVerificationToken: (await (await authenticated.get("/api/token")).json()).token };
-    async function setGameUserSettings(url, text) {
-        const endpoint = url + "/ini/GameUserSettings";
-        const current = await (await authenticated.get(endpoint)).json();
-        assert.ok((await authenticated.put(endpoint, { headers: csrf, data: { ...current, text } })).ok());
-    }
-    const syncTargets = [];
-    const syncStamp = Date.now();
-    for (const name of ["Sync destination A " + syncStamp, "Sync destination B " + syncStamp]) {
-        const response = await authenticated.post("/api/profiles", { headers: csrf, data: { name } });
-        assert.ok(response.ok());
-        const profile = await response.json();
-        syncTargets.push(profile);
-        await setGameUserSettings("/api/profiles/" + profile.id, "[ServerSettings]\nServerPassword=keep\nServerHardcore=False");
-    }
-    await setGameUserSettings(profileUrl, "[ServerSettings]\nServerPassword=source\nServerHardcore=True");
-    const syncSource = (await (await authenticated.get("/api/profiles")).json()).find(profile => profile.id === saved.id);
-    assert.ok((await authenticated.post("/api/profiles", { headers: csrf, data: { ...syncSource, retainBackups: 7 } })).ok());
-    await page.reload();
-    await page.locator('[data-ready="true"]').waitFor();
-    await page.locator(".sidebar").getByRole("button", { name: fixture }).click();
     await page.getByRole("button", { name: "Configuration", exact: true }).click();
-    await page.getByText("Synchronize profiles", { exact: true }).click();
-    for (const profile of syncTargets) await page.getByLabel(profile.name, { exact: true }).check();
-    await page.getByLabel("Rules", { exact: true }).check();
-    await page.getByLabel("Profile automation and process settings", { exact: true }).check();
-    await page.getByRole("button", { name: "Preview synchronization" }).click();
-    await page.getByRole("list", { name: "Synchronization preview" }).getByText(/Sync destination B/).waitFor();
-    await page.getByRole("button", { name: "Apply synchronization" }).click();
-    await page.getByText("Synchronized 2 profiles.").waitFor();
-    for (const target of syncTargets) {
-        const config = await (await authenticated.get("/api/profiles/" + target.id + "/ini/GameUserSettings")).json();
-        assert.match(config.text, /ServerHardcore=True/);
-        assert.match(config.text, /ServerPassword=keep/);
-    }
-    const updatedProfiles = await (await authenticated.get("/api/profiles")).json();
-    assert.ok(syncTargets.every(target => updatedProfiles.find(profile => profile.id === target.id)?.retainBackups === 7));
+    assert.equal(await page.getByText("Synchronize profiles", { exact: true }).count(), 0);
 
     if (process.env.ARK_TEST_HOST_FILES === "1") {
         const modsDirectory = join(saved.directory, "ShooterGame", "Content", "Mods");
         await mkdir(join(modsDirectory, "778899"), { recursive: true });
         await writeFile(join(modsDirectory, "778899.mod"), "fixture descriptor");
         await page.getByRole("button", { name: "Mods", exact: true }).click();
-        await page.getByText("Installed Workshop files", { exact: true }).click();
         await page.getByRole("button", { name: "Scan mod files" }).click();
         await page.getByRole("row").filter({ hasText: "778899" }).getByText("Inactive", { exact: true }).waitFor();
         await page.getByRole("button", { name: "Add complete mods to draft" }).click();
-        await page.waitForFunction(() => [...document.querySelectorAll("input")].some(input => input.value === "778899"));
-        assert.equal(await page.getByLabel("Workshop IDs").inputValue(), "778899");
+        await page.waitForFunction(() => document.querySelector('input[placeholder="Comma-separated IDs, first loaded first"]')?.value.split(',').includes('778899'));
 
         const saveDirectory = join(saved.directory, "ShooterGame", "Saved", saved.saveDirectoryName || "SavedArks");
         await mkdir(saveDirectory, { recursive: true });
@@ -623,6 +577,17 @@ try {
         await appearance.getByRole("button", { name: "Apply " + name + " theme", exact: true }).click();
         await appearance.getByRole("button", { name: name + " is active", exact: true }).waitFor();
         await page.locator('html[data-edition="' + edition + '"]').waitFor({ state: "attached" });
+        if (edition === "cc") {
+            const fonts = await page.evaluate(() => {
+                const test = document.createElement("div");
+                test.innerHTML = "<h2>Title</h2><p>Text</p><pre class='console'>Log</pre><code>Code</code><time>Date</time><select><option>Option</option></select><input><button>Button</button>";
+                document.body.append(test);
+                const families = [...test.querySelectorAll("*")].map(element => getComputedStyle(element).fontFamily);
+                test.remove();
+                return families;
+            });
+            assert.ok(fonts.every(family => family.startsWith('"Times New Roman"')), fonts.join(" | "));
+        }
         assert.ok(await page.locator('[data-scene="' + edition + '"]').isVisible());
         assert.equal(await page.locator('[data-scene="' + edition + '"]').evaluate(scene => getComputedStyle(scene).pointerEvents), "none");
         editionControls.add(await appearance.getByRole("button", { name: "Reset theme preferences" }).evaluate(button => {
@@ -691,8 +656,8 @@ try {
     });
     await page.getByText("Manager activity", { exact: true }).click();
     await page.getByRole("button", { name: "Refresh manager activity" }).click();
-    await page.getByLabel("Find manager activity").fill("Sync destination A");
-    await page.getByRole("row").filter({ hasText: "Synchronized settings from another profile." }).first().waitFor();
+    await page.getByLabel("Find manager activity").fill(tournament);
+    await page.getByRole("row").filter({ hasText: "BackupLive completed" }).first().waitFor();
     await page.getByRole("link", { name: "Download activity", exact: true }).waitFor();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByLabel("Administrator password").waitFor();

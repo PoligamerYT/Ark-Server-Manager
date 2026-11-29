@@ -3,6 +3,8 @@ using System.Text;
 
 namespace ArkManager.Core;
 
+public sealed record IniAssignment(string Key, string Value);
+
 public static class IniDocument
 {
     public static string Version(string text) =>
@@ -39,6 +41,71 @@ public static class IniDocument
             }
         }
         return sections;
+    }
+
+    public static Dictionary<string, Dictionary<string, List<IniAssignment>>> ReadSettingGroups(string text)
+    {
+        var sections = new Dictionary<string, Dictionary<string, List<IniAssignment>>>(StringComparer.OrdinalIgnoreCase);
+        var section = "";
+        foreach (var line in Parse(text))
+        {
+            if (Section(line.Text) is { } name)
+            {
+                section = name;
+                continue;
+            }
+            if (Assignment(line.Text) is not { } item) continue;
+            if (!sections.TryGetValue(section, out var keys))
+                sections.Add(section, keys = new(StringComparer.OrdinalIgnoreCase));
+            var key = GroupKey(item.Key);
+            if (!keys.TryGetValue(key, out var values))
+                keys.Add(key, values = []);
+            values.Add(item);
+        }
+        return sections;
+    }
+
+    public static string ReplaceSettingGroup(string text, string section, string key, IReadOnlyList<IniAssignment> values)
+    {
+        var lines = Parse(text);
+        var newline = lines.FirstOrDefault(line => line.Ending.Length > 0)?.Ending ?? "\n";
+        var matches = new List<int>();
+        var active = section.Length == 0;
+        var insert = active ? 0 : -1;
+        for (var index = 0; index < lines.Count; index++)
+        {
+            if (Section(lines[index].Text) is { } name)
+            {
+                active = Same(section, name);
+                if (active) insert = index + 1;
+            }
+            else if (active)
+            {
+                if (Assignment(lines[index].Text) is { } item && Same(GroupKey(item.Key), key))
+                    matches.Add(index);
+                insert = index + 1;
+            }
+        }
+        if (matches.Count > 0)
+        {
+            insert = matches[0];
+            foreach (var index in matches.AsEnumerable().Reverse())
+                lines.RemoveAt(index);
+        }
+        else if (values.Count == 0) return text;
+        if (values.Count > 0)
+        {
+            if (insert < 0)
+            {
+                if (lines.Count > 0 && lines[^1].Text.Length > 0) Insert(lines, lines.Count, [""], newline);
+                Insert(lines, lines.Count, ["[" + section + "]"], newline);
+                insert = lines.Count;
+            }
+            Insert(lines, insert, values.Select(item => item.Key + "=" + item.Value), newline);
+        }
+        if (lines.Count > 0 && text.Length > 0 && text[^1] is not ('\r' or '\n'))
+            lines[^1] = lines[^1] with { Ending = "" };
+        return Render(lines);
     }
 
     public static string Set(string text, string section, string key, string? value)
@@ -161,6 +228,16 @@ public static class IniDocument
         var trimmed = line.Trim();
         return trimmed.StartsWith('[') && trimmed.EndsWith(']') ? trimmed[1..^1] : null;
     }
+
+    private static IniAssignment? Assignment(string line)
+    {
+        var equals = line.IndexOf('=');
+        if (equals <= 0) return null;
+        var key = line[..equals].Trim();
+        return key.Length > 0 && key[0] is not (';' or '#') ? new(key, line[(equals + 1)..].Trim()) : null;
+    }
+
+    private static string GroupKey(string key) => key.Length > 1 && key[0] is '+' or '-' or '.' or '!' ? key[1..] : key;
 
     private static int ValueIndex(string line, string key)
     {

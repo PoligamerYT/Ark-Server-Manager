@@ -98,7 +98,7 @@ public sealed class ManagerTests : IDisposable
         using var client = new HttpClient(handler);
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var cloud = new CommunityCloud(client, new ConfigurationBuilder().Build(), cache);
-        var item = await cloud.Download(new string('a', 32), "1", true, CancellationToken.None);
+        var item = await cloud.Download(new string('a', 32), "1", CancellationToken.None);
         var expected = noOverrides ? CommunityPreset.EmptyPackage : CommunityPreset.EmptyPackageCarrier;
         Assert.Equal(expected, item.Package);
         Assert.Equal(CommunityPreset.Hash(expected), item.Hash);
@@ -276,6 +276,26 @@ public sealed class ManagerTests : IDisposable
         library.SetSubscription(CommunityPreset.Builtin, true);
         Assert.Equal(3, library.List().Count);
         Assert.Equal(key, library.Open(key).Option.Key);
+    }
+
+    [Fact]
+    public void PublishedOfficialSettingsRefreshBothVariants()
+    {
+        var (manager, storage) = Create();
+        var library = new ProfileTemplateLibrary(storage, manager, new ScheduleStore(storage, manager));
+        library.SetSubscription(CommunityPreset.Builtin, false);
+        var edited = CommunityPreset.Encode(new Dictionary<int, decimal> { [0] = 1, [3] = 4 });
+        library.InstallOfficial("2", edited, ["123"], subscribe: true);
+
+        Assert.Equal(2, library.List().Count);
+        Assert.All(library.List(), option => Assert.Equal("2", option.Version));
+        foreach (var (mode, expected) in new[] { ("pve", "True"), ("pvp", "False") })
+        {
+            var settings = library.Open("official:" + mode).Files["GameUserSettings"];
+            Assert.Equal(expected, IniDocument.Get(settings, "ServerSettings", "ServerPVE"));
+            Assert.Equal("4", IniDocument.Get(settings, "ServerSettings", "XPMultiplier"));
+            Assert.Equal("123", IniDocument.Get(settings, "ServerSettings", "ActiveMods"));
+        }
     }
 
     [Fact]
@@ -479,6 +499,22 @@ public sealed class ManagerTests : IDisposable
         Assert.Contains(";comment\n+Override=keep-plus\n", updated);
         Assert.Contains("Unrelated=keep\n", updated);
         Assert.DoesNotContain("Override=old", updated);
+    }
+
+    [Fact]
+    public void IniSettingGroupsKeepRelatedArrayInstructionsTogether()
+    {
+        var current = "[Gameplay]\r\n+Items=old\r\n; keep comment\r\nRate=1\r\n-Items=excluded\r\n";
+        var desired = "[Gameplay]\n!Items=ClearArray\n+Items=first\n.Items=second\n-Items=first\nRate=2\n";
+        var group = IniDocument.ReadSettingGroups(desired)["Gameplay"]["Items"];
+
+        var applied = IniDocument.ReplaceSettingGroup(current, "gameplay", "items", group);
+
+        Assert.Equal(group, IniDocument.ReadSettingGroups(applied)["Gameplay"]["Items"]);
+        Assert.Equal("1", IniDocument.Get(applied, "Gameplay", "Rate"));
+        Assert.Contains("; keep comment\r\n", applied);
+        Assert.DoesNotContain("Items=old", applied);
+        Assert.DoesNotContain("Items=excluded", applied);
     }
 
     [Fact]
@@ -823,8 +859,10 @@ public sealed class ManagerTests : IDisposable
         Assert.Equal(refreshed, manager.Profile(profile.Id));
     }
 
-    [Fact]
-    public async Task NativeHostLaunchesFindsAndStopsDedicatedProcessFixture()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeHostLaunchesFindsAndStopsDedicatedProcessFixture(bool bufferedLogs)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
@@ -861,10 +899,14 @@ public sealed class ManagerTests : IDisposable
                 await Task.Delay(100, token);
             Assert.Equal(status.Pid, manager.Status(profile.Id).Pid);
             Assert.Equal("Starting", manager.Status(profile.Id).State);
-            Assert.Contains("Crossplay", await manager.ConsoleAsync(profile.Id, "ListPlayers", token));
-            await manager.ConsoleAsync(profile.Id, "FixtureCompleteStartup", token);
+            Assert.Equal("Loading game", await manager.ConsoleAsync(profile.Id, "ListPlayers", token));
+            await manager.ConsoleAsync(profile.Id, bufferedLogs ? "FixtureReadyWithBufferedLogs" : "FixtureCompleteStartup", token);
             while (manager.Status(profile.Id).State == "Starting") await Task.Delay(100, token);
             Assert.Equal("Running", manager.Status(profile.Id).State);
+            var log = await manager.ReadLogAsync(profile.Id, token);
+            Assert.Contains("live output fixture", log);
+            Assert.Contains("Dedicated test fixture is ready.", log);
+            Assert.Contains(bufferedLogs ? "ARK is responding to the RCON player list command." : "Full Startup:", log);
             Assert.Equal(2, (await manager.ReadLiveQueryAsync(profile, token))?.Players);
             await Assert.ThrowsAsync<ManagerException>(() => manager.RunAsync(profile.Id, Operation.Backup, null, token));
             await manager.RunAsync(profile.Id, Operation.BackupLive, null, token);

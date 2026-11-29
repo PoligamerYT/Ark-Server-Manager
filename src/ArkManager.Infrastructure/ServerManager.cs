@@ -30,10 +30,12 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
 
     private sealed class StartupProgress(int pid, DateTime started, bool launchedHere)
     {
+        private string? readySource;
         public int Pid { get; } = pid;
         public DateTime Started { get; } = started;
         public bool LaunchedHere { get; } = launchedHere;
-        public volatile bool Ready;
+        public string? ReadySource => Volatile.Read(ref readySource);
+        public bool TryMarkReady(string source) => Interlocked.CompareExchange(ref readySource, source, null) is null;
         public DateTime LastProbe;
     }
 
@@ -509,7 +511,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 var progress = startups.GetOrAdd(profile.Id, _ => new(process.Id, process.StartTime.ToUniversalTime(), false));
                 if (progress.Pid != process.Id)
                     startups[profile.Id] = progress = new(process.Id, process.StartTime.ToUniversalTime(), false);
-                if (progress.Ready)
+                if (progress.ReadySource is not null)
                     state = "Running";
                 else if (now.UtcDateTime - progress.LastProbe >= TimeSpan.FromSeconds(3))
                 {
@@ -537,11 +539,28 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         try
         {
             if (await ServerConsoleLog.StartupCompleteAsync(NativeLogPath(profile), progress.Started) ||
-                !progress.LaunchedHere && await ServerConsoleLog.StartupCompleteAsync(ConsoleLogPath(profile.Id), progress.Started) ||
-                !progress.LaunchedHere && await queryClient.ReadAsync(LocalAddress(profile), profile.QueryPort, CancellationToken.None) is not null)
-                progress.Ready = true;
+                !progress.LaunchedHere && await ServerConsoleLog.StartupCompleteAsync(ConsoleLogPath(profile.Id), progress.Started))
+            {
+                MarkReady(profile.Id, progress, "ARK reported Full Startup.");
+                return;
+            }
+
+            var address = LocalAddress(profile);
+            var steamReply = queryClient.ReadAsync(address, profile.QueryPort, CancellationToken.None);
+            var rconReply = ReadRconPlayerCountAsync(profile, address, CancellationToken.None);
+            await Task.WhenAll(steamReply, rconReply);
+            if (await steamReply is { Slots: > 0 })
+                MarkReady(profile.Id, progress, "ARK is responding on the Steam query port.");
+            else if (await rconReply is not null)
+                MarkReady(profile.Id, progress, "ARK is responding to the RCON player list command.");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ManagerException) { }
+    }
+
+    private void MarkReady(Guid id, StartupProgress progress, string source)
+    {
+        if (startups.TryGetValue(id, out var current) && ReferenceEquals(current, progress) && progress.TryMarkReady(source))
+            Report(id, source);
     }
 
     public bool StartedWithin(Guid id, TimeSpan window)
@@ -869,10 +888,11 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
     }
 
     public void SaveConfigurationBatch(IReadOnlyList<ConfigurationChange> changes, IReadOnlyList<ProfileAutomationChange>? automation = null,
-        bool workshopBackup = false)
+        bool workshopBackup = false, ServerProfile? templateProfile = null, bool privateTemplate = false)
     {
         automation ??= [];
-        var ids = changes.Select(change => change.ProfileId).Concat(automation.Select(change => change.ProfileId)).Distinct().ToArray();
+        var ids = changes.Select(change => change.ProfileId).Concat(automation.Select(change => change.ProfileId))
+            .Concat(templateProfile is null ? [] : new[] { templateProfile.Id }).Distinct().ToArray();
         if (ids.Length is < 1 or > 50 || changes.Count > 150 ||
             changes.Select(change => (change.ProfileId, change.Kind)).Distinct().Count() != changes.Count ||
             automation.Select(change => change.ProfileId).Distinct().Count() != automation.Count)
@@ -880,6 +900,30 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         lock (gate)
         {
             var profiles = LoadProfiles();
+            ServerProfile? previousProfile = null;
+            if (templateProfile is not null)
+            {
+                previousProfile = Profile(templateProfile.Id);
+                EnsureIdle(previousProfile.Id);
+                RequireStopped(previousProfile);
+                if (previousProfile.Revision != templateProfile.Revision)
+                    throw new ManagerException("The profile changed. Preview the template again.");
+                if (templateProfile.Directory != previousProfile.Directory || templateProfile.ExecutableOverride != previousProfile.ExecutableOverride ||
+                    templateProfile.SurvivalOfTheFittest != previousProfile.SurvivalOfTheFittest ||
+                    templateProfile.ListenAddress != previousProfile.ListenAddress || templateProfile.GamePort != previousProfile.GamePort ||
+                    templateProfile.QueryPort != previousProfile.QueryPort || templateProfile.RconPort != previousProfile.RconPort ||
+                    templateProfile.SaveDirectoryName != previousProfile.SaveDirectoryName)
+                    throw new ManagerException("The template cannot change the profile's installation or network settings.");
+                var updated = templateProfile with
+                {
+                    Revision = previousProfile.Revision + 1,
+                    StartRequested = previousProfile.StartRequested
+                };
+                updated.Validate();
+                ValidateSharedTekInformation(updated, profiles);
+                var index = profiles.FindIndex(profile => profile.Id == updated.Id);
+                profiles[index] = updated;
+            }
             foreach (var change in automation)
             {
                 var current = profiles.SingleOrDefault(profile => profile.Id == change.ProfileId) ?? throw new ManagerException("Server profile not found.");
@@ -895,24 +939,34 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 updated.Validate();
                 profiles[profiles.IndexOf(current)] = updated;
             }
+            if (previousProfile is not null && templateProfile is not null &&
+                !changes.Any(change => change.ProfileId == templateProfile.Id && change.Kind == "GameUserSettings"))
+            {
+                var file = ReadConfig(templateProfile.Id, "GameUserSettings");
+                var text = WriteSharedSettings(templateProfile, previousProfile, file.Text);
+                if (text != file.Text)
+                    changes = [.. changes, new(templateProfile.Id, "GameUserSettings", file with { Text = text })];
+            }
             var prepared = changes.Select(change =>
             {
                 var path = PrepareConfigSave(change.ProfileId, change.Kind, change.Draft);
                 return (Change: change, Path: path, change.Draft.Text, Previous: File.Exists(path) ? File.ReadAllText(path) : null,
                     Encoding: ExistingEncoding(path));
             }).ToArray();
-            var profilesChanged = automation.Count > 0;
+            var profilesChanged = automation.Count > 0 || previousProfile is not null;
             foreach (var item in prepared.Where(item => item.Change.Kind == "GameUserSettings"))
                 profilesChanged |= UpdateSharedSettings(profiles, item.Change.ProfileId, item.Previous, item.Text);
             if (workshopBackup)
             {
                 var timestamp = DateTimeOffset.UtcNow;
-                foreach (var group in prepared.GroupBy(item => item.Change.ProfileId))
+                foreach (var id in ids)
                 {
-                    var directory = WorkshopBackupDirectory(group.Key);
+                    var directory = WorkshopBackupDirectory(id);
                     Directory.CreateDirectory(directory);
-                    var snapshot = new WorkshopConfigBackup(timestamp, group.Select(item =>
-                        new WorkshopConfigEntry(item.Change.Kind, item.Previous, IniDocument.Version(item.Text))).ToArray());
+                    var prior = previousProfile?.Id == id ? previousProfile : null;
+                    var snapshot = new WorkshopConfigBackup(timestamp, prepared.Where(item => item.Change.ProfileId == id).Select(item =>
+                        new WorkshopConfigEntry(item.Change.Kind, item.Previous, IniDocument.Version(item.Text))).ToArray(),
+                        prior, prior is null ? null : profiles.Single(profile => profile.Id == id).Revision, privateTemplate);
                     Storage.Save(Storage.SafePath(Path.Combine(directory, $"{timestamp:yyyyMMddHHmmssfffffff}-{Guid.NewGuid():N}.json")), snapshot);
                 }
             }
@@ -947,24 +1001,40 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         }
     }
 
+    public void CheckTemplateTarget(Guid id, long revision)
+    {
+        lock (gate)
+        {
+            var profile = Profile(id);
+            EnsureIdle(id);
+            RequireStopped(profile);
+            if (profile.Revision != revision)
+                throw new ManagerException("The profile changed. Preview the template again.");
+        }
+    }
+
     public DateTimeOffset? LatestWorkshopBackup(Guid id)
     {
         lock (gate)
         {
-            _ = Profile(id);
+            var profile = Profile(id);
             var backup = ReadLatestWorkshopBackup(id);
-            return backup is not null && backup.Files.All(file => ReadConfig(id, file.Kind).Version == file.AppliedVersion)
+            return backup is not null && (backup.AppliedProfileRevision is null || backup.AppliedProfileRevision == profile.Revision) &&
+                backup.Files.All(file => ReadConfig(id, file.Kind).Version == file.AppliedVersion)
                 ? backup.Timestamp : null;
         }
     }
 
-    public void RestoreWorkshopBackup(Guid id, DateTimeOffset timestamp)
+    public bool RestoreWorkshopBackup(Guid id, DateTimeOffset timestamp)
     {
         lock (gate)
         {
             var backup = ReadLatestWorkshopBackup(id);
             if (backup is null || backup.Timestamp != timestamp)
                 throw new ManagerException("The Workshop backup changed. Reload the server selection.");
+            var profile = Profile(id);
+            if (backup.AppliedProfileRevision is { } revision && revision != profile.Revision)
+                throw new ManagerException("Settings changed since this backup. Keep your newer settings or restore manually.");
             var changes = backup.Files.Select(file =>
             {
                 var current = ReadConfig(id, file.Kind);
@@ -972,8 +1042,9 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                     throw new ManagerException("Settings changed since this backup. Keep your newer settings or restore manually.");
                 return new ConfigurationChange(id, file.Kind, new(file.Previous ?? "", current.Version));
             }).ToArray();
-            SaveConfigurationBatch(changes);
+            SaveConfigurationBatch(changes, templateProfile: backup.PreviousProfile is null ? null : backup.PreviousProfile with { Revision = profile.Revision });
             Report(id, "Restored settings from a Workshop backup.");
+            return !backup.PrivateTemplate;
         }
     }
 
@@ -988,7 +1059,8 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         return path is null ? null : Storage.Read<WorkshopConfigBackup>(Storage.SafePath(path));
     }
 
-    private sealed record WorkshopConfigBackup(DateTimeOffset Timestamp, WorkshopConfigEntry[] Files);
+    private sealed record WorkshopConfigBackup(DateTimeOffset Timestamp, WorkshopConfigEntry[] Files,
+        ServerProfile? PreviousProfile = null, long? AppliedProfileRevision = null, bool PrivateTemplate = false);
     private sealed record WorkshopConfigEntry(string Kind, string? Previous, string AppliedVersion);
 
     private const string SessionSettings = "SessionSettings";
@@ -1051,11 +1123,14 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         return IniPath(profile, kind);
     }
 
-    public Task<string> ReadLogAsync(Guid id, CancellationToken token)
+    public async Task<string> ReadLogAsync(Guid id, CancellationToken token)
     {
         var file = NativeLogPath(Profile(id));
-        var capturing = startups.TryGetValue(id, out var progress) && progress.LaunchedHere;
-        return ServerConsoleLog.ReadAsync(ConsoleLogPath(id), file, capturing, token);
+        startups.TryGetValue(id, out var progress);
+        var log = await ServerConsoleLog.ReadAsync(ConsoleLogPath(id), file, progress?.Started, token);
+        if (progress?.ReadySource is { } source && !log.Contains("Full Startup:", StringComparison.Ordinal))
+            log = log.TrimEnd() + (log.Length > 0 ? Environment.NewLine : "") + "[Manager] " + source + Environment.NewLine;
+        return log;
     }
 
     private string NativeLogPath(ServerProfile profile) => Storage.SafePath(Path.Combine(Saved(profile), "Logs", "ShooterGame.log"));
@@ -1436,7 +1511,8 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         var processStarted = Process.Start(command) ?? throw new ManagerException("The server process could not start.");
         var progress = new StartupProgress(processStarted.Id, DateTime.UtcNow, true);
         startups[profile.Id] = progress;
-        var capture = ServerConsoleLog.CaptureAsync(processStarted, consolePath, () => progress.Ready = true);
+        var capture = ServerConsoleLog.CaptureAsync(processStarted, consolePath,
+            () => MarkReady(profile.Id, progress, "ARK reported Full Startup."));
         try
         {
             if (processStarted.WaitForExit(300))

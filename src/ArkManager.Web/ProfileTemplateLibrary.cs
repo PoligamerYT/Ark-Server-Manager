@@ -5,9 +5,10 @@ using ArkManager.Infrastructure;
 
 namespace ArkManager.Web;
 
-internal sealed record ProfileTemplateOption(string Key, string Name, string? CommunityId = null, string? Version = null);
+internal sealed record ProfileTemplateOption(string Key, string Name, string? CommunityId = null, string? Version = null,
+    bool SurvivalOfTheFittest = false);
 internal sealed record ProfileTemplateContent(ProfileTemplateOption Option, ServerProfile? Profile, Dictionary<string, string> Files,
-    Schedule[] Schedules, bool InstallTekWrapper = false);
+    Schedule[] Schedules, bool InstallTekWrapper = false, string? Package = null, string[]? Mods = null);
 internal sealed record PrivateTemplateEditorData(ProfileTemplateContent Content, string Revision);
 internal sealed record TemplateSchedule(Operation Operation, int IntervalMinutes, DateTimeOffset NextRun, string? Message,
     DayOfWeek[]? Weekdays, TimeOnly? LocalTime, string? TimeZoneId, bool IsPaused)
@@ -41,7 +42,7 @@ internal sealed class ProfileTemplateLibrary(Storage storage, ServerManager mana
     };
 
     public static bool IsHostSetting(SettingEntry entry) => IsHostSetting(entry.Section, entry.Key);
-    private static bool IsHostSetting(string section, string key) => HostSettings.TryGetValue(section, out var keys) &&
+    public static bool IsHostSetting(string section, string key) => HostSettings.TryGetValue(section, out var keys) &&
         keys.Contains(key, StringComparer.OrdinalIgnoreCase);
 
     private static Dictionary<string, string> TemplateFiles(Dictionary<string, string> files)
@@ -69,6 +70,14 @@ internal sealed class ProfileTemplateLibrary(Storage storage, ServerManager mana
         TekWrapperInstallPending = false, Revision = 0, StartRequested = false
     };
 
+    public T Use<T>(string key, Func<ProfileTemplateContent, T> apply)
+    {
+        lock (gate)
+            return apply(Open(key));
+    }
+
+    public static string Fingerprint(ProfileTemplateContent template) => CommunityPreset.Hash(JsonSerializer.Serialize(template, EditorJson));
+
     public static bool IsPrivateKey(string? key) => key is { Length: 38 } && key.StartsWith("local:", StringComparison.Ordinal) &&
         Guid.TryParseExact(key.AsSpan(6), "N", out _);
 
@@ -77,11 +86,14 @@ internal sealed class ProfileTemplateLibrary(Storage storage, ServerManager mana
         lock (gate)
         {
             var excluded = Unsubscribed();
-            var official = excluded.Contains(CommunityPreset.Builtin) ? [] : Official;
+            var official = excluded.Contains(CommunityPreset.Builtin) ? [] : Official.Select(option =>
+                Storage.Read<ProfileTemplateRecord>(RecordPath(option.Key))?.Option ?? option).ToArray();
             if (!Directory.Exists(LibraryPath)) return official;
             var records = Directory.EnumerateFiles(LibraryPath, "*.json").Select(path =>
-                Storage.Read<ProfileTemplateRecord>(Storage.SafePath(path))?.Option).OfType<ProfileTemplateOption>()
-                .Where(option => option.CommunityId is null || !excluded.Contains(option.CommunityId));
+                Storage.Read<ProfileTemplateRecord>(Storage.SafePath(path))).OfType<ProfileTemplateRecord>()
+                .Select(record => record.Option with { SurvivalOfTheFittest = record.Profile?.SurvivalOfTheFittest == true })
+                .Where(option => option.CommunityId != CommunityPreset.Builtin &&
+                    (option.CommunityId is null || !excluded.Contains(option.CommunityId)));
             return official.Concat(records.OrderBy(option => option.Name, StringComparer.CurrentCultureIgnoreCase)).ToArray();
         }
     }
@@ -215,28 +227,18 @@ internal sealed class ProfileTemplateLibrary(Storage storage, ServerManager mana
         }
     }
 
-    public async Task RecoverInstalled(CommunityInstalled[] history, CommunityCloud cloud, CancellationToken cancellationToken)
+    public void InstallOfficial(string version, string package, string[] mods, bool subscribe)
     {
-        if (!cloud.Enabled) return;
-        var known = List().Select(option => option.Key).ToHashSet(StringComparer.Ordinal);
-        var excluded = Unsubscribed();
-        var missing = history.Where(item => CommunityEndpoints.SafeId(item.Id) is not null && !excluded.Contains(item.Id) &&
-                !known.Contains("community:" + item.Id + ":" + item.Version))
-            .DistinctBy(item => (item.Id, item.Version)).OrderByDescending(item => item.Applied).ToArray();
-        foreach (var group in missing.Chunk(4))
+        lock (gate)
         {
-            var tasks = group.Select(async item =>
+            if (!subscribe && Unsubscribed().Contains(CommunityPreset.Builtin)) return;
+            foreach (var option in Official)
             {
-                try
-                {
-                    var template = await cloud.Detail(item.Id, null, cancellationToken);
-                    if (template is null) return;
-                    var release = await cloud.Download(item.Id, item.Version, false, cancellationToken, template.ReleaseForVersion(item.Version));
-                    Install(item.Id, release.Version, template.Item.Title, release.Package, template.ModsForVersion(release.Version));
-                }
-                catch (CommunityCloudException) { /* An existing installation can remain available on its original profile. */ }
-            });
-            await Task.WhenAll(tasks);
+                var mode = option.Key["official:".Length..];
+                var variant = CommunityPreset.OfficialVariant(package, mode);
+                Save(new(option with { Version = version }, null, null, null, variant, mods));
+            }
+            if (subscribe) SetSubscription(CommunityPreset.Builtin, true);
         }
     }
 
@@ -249,14 +251,20 @@ internal sealed class ProfileTemplateLibrary(Storage storage, ServerManager mana
             var excluded = Unsubscribed();
             var official = Official.SingleOrDefault(option => option.Key == key);
             if (official is not null && !excluded.Contains(CommunityPreset.Builtin))
-                return new(official, null, CommunityPreset.NewProfileFiles(CommunityPreset.Baseline(key["official:".Length..])), []);
+            {
+                var cached = Storage.Read<ProfileTemplateRecord>(RecordPath(key));
+                var package = cached?.Package ?? CommunityPreset.Baseline(key["official:".Length..]);
+                return new(cached?.Option ?? official, null, CommunityPreset.NewProfileFiles(package, cached?.Mods), [],
+                    Package: package, Mods: cached?.Mods);
+            }
             record = Storage.Read<ProfileTemplateRecord>(RecordPath(key));
             if (record?.Option.CommunityId is { } id && excluded.Contains(id)) record = null;
         }
         if (record is null || record.Option.Key != key) throw new ManagerException("This template is unavailable.");
-        return new(record.Option, record.Profile is { } profile ? WithoutHostBinding(profile) : null,
+        var option = record.Option with { SurvivalOfTheFittest = record.Profile?.SurvivalOfTheFittest == true };
+        return new(option, record.Profile is { } profile ? WithoutHostBinding(profile) : null,
             record.Package is null ? TemplateFiles(record.Files ?? []) : CommunityPreset.NewProfileFiles(record.Package, record.Mods),
-            record.Schedules ?? [], record.InstallTekWrapper);
+                record.Schedules ?? [], record.InstallTekWrapper, record.Package, record.Mods);
     }
 
     private void Save(ProfileTemplateRecord record)

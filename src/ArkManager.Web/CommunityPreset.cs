@@ -25,7 +25,7 @@ internal sealed record CommunitySetting(int Index, string Name, string Kind, str
         decimal.Round(value, 6) == value && (!Boolean || value is 0 or 1);
 }
 
-internal sealed record CommunityDifference(int Index, string Name, string? Before, string After);
+internal sealed record CommunityDifference(int Index, string Name, string? Before, string? After, string? Location = null);
 internal sealed record CommunityPreview(Guid Profile, string Source, string Version, string Hash,
     Dictionary<string, string> Revisions, List<CommunityDifference> Differences, string Package, string? Title = null, string[]? Mods = null);
 
@@ -81,6 +81,13 @@ internal sealed class CommunityPreset
         var values = new Dictionary<int, decimal> { [0] = mode == "pve" ? 1 : 0 };
         foreach (var item in Contract.RootElement.GetProperty("baseline").GetProperty("values").EnumerateObject())
             values.Add(int.Parse(item.Name, CultureInfo.InvariantCulture), item.Value.GetDecimal());
+        return Encode(values);
+    }
+
+    public static string OfficialVariant(string package, string mode)
+    {
+        if (mode is not ("pve" or "pvp")) throw new ManagerException("Choose a baseline variant.");
+        var values = new Dictionary<int, decimal>(Decode(package)) { [0] = mode == "pve" ? 1 : 0 };
         return Encode(values);
     }
 

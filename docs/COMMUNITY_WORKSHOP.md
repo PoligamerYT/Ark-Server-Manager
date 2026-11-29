@@ -26,7 +26,6 @@ Use protected deployment secrets for unattended deployments. Rotate the one-time
 | CommunityWorkshop__Function | Default ark-community-v1 |
 | CommunityWorkshop__MediaDomain | Default https://ark-community-workshop-6b0ac5a3.nyc.appwrite.run for the configured NYC project. Set the matching HTTPS origin for an alternate project. |
 | CommunityWorkshop__StorageWarningBytes | Moderator warning threshold. Defaults to 1,000,000,000 measured retained bytes. |
-| CommunityWorkshop__DownloadWarningBytes | Moderator warning threshold. Defaults to 2,000,000,000 counted configuration download bytes per UTC month. |
 | WORKSHOP_APPWRITE_ENDPOINT | Provisioning and integration-test override for the HTTPS API endpoint. |
 | WORKSHOP_APPWRITE_PROJECT | Provisioning and integration-test override for the project ID. |
 | WORKSHOP_APPWRITE_MEDIA_DOMAIN | Optional hostname override used when provisioning a Function domain for binary media. |
@@ -37,7 +36,7 @@ Workshop sign-in is available on addresses allowed by the manager’s network se
 
 The TablesDB schema has row security enabled and empty table permissions. The Storage bucket has file security enabled and empty bucket permissions. All created rows and uploaded objects have empty direct permissions. The Workshop Function queries and changes them after checking account, ownership, publication state, or confirmed moderator team membership. Storage receives bounded JSON or WebP assets. Appwrite's one-bucket project limit is accommodated with a shared private bucket and smaller per-format caps in the Function. Public images and packages are served through the Function after checking publication and version state.
 
-The Workshop Function uses the read-only `teams.read` scope to display Owner and Moderator badges for confirmed team members. If a member has both roles, the Owner badge appears on template details, comments, and public profiles.
+The Workshop Function uses the read-only `teams.read` scope to verify Workshop staff. Confirmed owners and moderators can open the **Moderation** tab from the Workshop navigation. If a member has both roles, the Owner badge appears on template details, comments, and public profiles.
 
 A community account cannot access local server configuration. Only the panel administrator can export local safe settings, preview local changes, apply a template, or restore a snapshot. The canonical format has an allowlist of typed settings. Missing settings leave existing config untouched. Local backups remain in the manager data directory under workshop/config-backups. Installed-version history is in workshop/installed.json. Back up this directory and the manager's panel-keys directory through the host's protected backup process.
 
@@ -67,4 +66,8 @@ Save as template on an existing server opens the private template form. It saves
 
 Published releases can optionally share the private template’s ordered ActiveMods IDs. The mod list travels with release notes for compatibility with the deployed Workshop API and shares its 700-character limit. Installed templates retain the shared load order, and the settings preview lets administrators choose whether to replace an existing server’s mod list. The manager uses Steam Workshop to download any selected mods through the normal server workflow.
 
+Open **Installed templates** to manage the manager's subscriptions and private templates. In a server profile, open **Configuration → Apply a template** to compare current and new values and select individual changes. Workshop subscriptions cache the selected release for the manager. The public subscriber count represents signed-in Workshop accounts. Local administrators can manage subscriptions on their own installation while signed out of the Workshop.
+
 Private templates with no shareable overrides can publish as defaults-only releases, with optional shared mods. The deployed v1 function requires a numeric entry in storage, so these releases pair a compatible payload with a reserved release-note marker. Current managers verify the release checksum and marker before treating it as an empty settings package. Update recipient managers before installing these releases to avoid seeing the compatibility XP setting in older clients.
+
+Published template pages show the settings and mod load order for the selected version. Authors are automatically subscribed to each of their publications, including existing ones. Use **Edit template** on the publication or under **Installed templates → Subscriptions** to edit the listing and its shared settings. Edits are submitted as a new version for moderation. The approved version stays public during review.

@@ -52,8 +52,7 @@ export default async ({ req, res, error }) => {
         if (!input || typeof input.action !== 'string') reject(400);
         if (input.action === 'health') return res.json({ contract: contract.v });
         const user = await backend.identity(req.headers);
-        const ip = req.headers['x-appwrite-client-ip'] ?? '';
-        const result = await backend.dispatch(input.action, input.data ?? {}, user, ip);
+        const result = await backend.dispatch(input.action, input.data ?? {}, user);
         return res.json(result);
     } catch (exception) {
         if (exception instanceof WorkshopError) return res.json({ error: 'Workshop request failed' }, exception.status);
@@ -88,14 +87,15 @@ export class Workshop {
             moderator: staff.has(userId), role: staff.get(userId) ?? null };
     }
 
-    async dispatch(action, input, user, ip) {
+    async dispatch(action, input, user) {
         if (action === 'browse') return this.browse(input);
         if (action === 'detail') return this.detail(validId(input.id), user, input.commentsAfter);
         if (action === 'public-profile') return this.publicProfile(input, user);
-        if (action === 'download') return this.download(input, ip, user);
+        if (action === 'download') return this.download(input);
         if (action === 'installed') return this.installed(input.ids);
         if (!user) reject(401);
         if (action === 'account') return this.account(user);
+        if (action === 'subscriptions') return this.subscriptions(user);
         if (action === 'moderation') {
             requireModerator(user);
             return this.moderation();
@@ -121,7 +121,9 @@ export class Workshop {
                 return this.moderate(action, validId(input.id), user);
             case 'delete': return this.remove(validId(input.id), user);
             case 'remove-comment': return this.removeComment(validId(input.id), validId(input.commentId), user);
-            case 'favorite': case 'unfavorite': case 'rate': case 'unrate': case 'comment': case 'report':
+            case 'subscribe-default': return this.subscription(official.id, user, true, true);
+            case 'subscribe': case 'unsubscribe': return this.subscription(validId(input.id), user, action === 'subscribe');
+            case 'rate': case 'unrate': case 'comment': case 'report':
                 return this.interact(action, input, user);
             default: return reject(404);
         }
@@ -192,9 +194,7 @@ export class Workshop {
             if (term.length < 3) return { items: [], next: null };
             expressions.push(Query.search('title', term));
         }
-        if (input.sort === 'trending')
-            expressions.push(order('trendPeriod'), order('trending'));
-        else expressions.push(order(({ popular: 'downloads', rated: 'rating', recent: 'updated' })[input.sort] ?? 'updated'));
+        expressions.push(order(({ popular: 'subscribers', rated: 'rating' })[input.sort] ?? 'updated'));
         if (input.cursor) expressions.push(Query.cursorAfter(validId(input.cursor)));
         const [rows, featured] = await Promise.all([this.list('templates', expressions, pageSize + 1),
             input.cursor ? null : this.get('templates', official.id)]);
@@ -210,7 +210,7 @@ export class Workshop {
         const meta = candidate ?? readJson(row.detail);
         return { id: row.$id, ownerId: row.owner, creator: meta.creator, title: meta.title, category: meta.category,
             tags: meta.tags, description: meta.description, version: String(candidate ? row.pending : row.latest || row.pending),
-            status: candidate ? pending : row.status, downloads: row.downloads, rating: row.rating, ratings: row.ratings,
+            status: candidate ? pending : row.status, subscribers: row.subscribers ?? 0, rating: row.rating, ratings: row.ratings,
             compatibility: meta.compatibility, cover: meta.cover ?? null };
     }
 
@@ -239,12 +239,12 @@ export class Workshop {
                 comments.push(Query.cursorAfter(cursor.$id));
             }
         }
-        const [releases, messages, profile, vote, favorite] = await Promise.all([
+        const [releases, messages, profile, vote, subscription] = await Promise.all([
             this.list('versions', [eq('template', id)], maxVersions),
             visible ? this.list('interactions', comments, commentPageSize + 1) : [],
             this.get('profiles', row.owner),
             visible && user && user.id !== row.owner ? this.get('interactions', rowId('interaction', 'rate', id, user.id)) : null,
-            visible && user ? this.get('interactions', rowId('interaction', 'favorite', id, user.id)) : null
+            visible && user ? this.get('interactions', rowId('interaction', 'subscribe', id, user.id)) : null
         ]);
         const candidate = allowed ? releases.find(version => version.number === row.pending) : null;
         const item = this.summary(row, row.status !== published && candidate ? readJson(candidate.data).meta : null);
@@ -264,7 +264,7 @@ export class Workshop {
             .sort((first, second) => second.number - first.number).map(version => ({
                 version: String(version.number), changelog: readJson(version.data).changelog, hash: version.hash,
                 bytes: version.bytes, date: version.$createdAt, status: version.status, screenshots: readJson(version.data).screenshots ?? []
-            })), viewerRating: vote?.score ?? null, viewerFavorited: Boolean(favorite),
+            })), viewerRating: vote?.score ?? null, viewerSubscribed: user?.id === row.owner || subscription?.state === 'active',
             nextComments: messages.length > commentPageSize ? messages[commentPageSize - 1].$id : null,
             comments: page.map(message => {
                 const { creator, message: text } = readJson(message.text);
@@ -287,14 +287,18 @@ export class Workshop {
     }
 
     async account(user) {
-        const [owned, stars] = await Promise.all([
-            this.list('templates', [eq('owner', user.id), order('$createdAt')], 50),
-            this.list('interactions', [eq('owner', user.id), eq('kind', 'favorite'), order('$createdAt')], 30)
-        ]);
-        const favorites = await this.installed(stars.map(row => row.template));
+        const owned = await this.list('templates', [eq('owner', user.id), order('$createdAt')], 50);
         return { id: user.id, name: user.name, bio: user.bio, moderator: user.moderator, role: user.role ?? null, avatar: user.avatar, suspended: user.suspended,
-            uploads: owned.filter(row => row.status !== 'removed').map(row => ({ ...this.summary(row), creator: user.name })),
-            favorites: Object.values(favorites) };
+            uploads: owned.filter(row => row.status !== 'removed').map(row => ({ ...this.summary(row), creator: user.name })), favorites: [] };
+    }
+
+    async subscriptions(user) {
+        const rows = await this.list('interactions', [eq('kind', 'subscribe'), eq('owner', user.id), eq('state', 'active'), order('$createdAt')], 100);
+        const ids = rows.map(row => row.template);
+        const subscribed = [];
+        for (let offset = 0; offset < ids.length; offset += 30)
+            subscribed.push(...Object.values(await this.installed(ids.slice(offset, offset + 30))));
+        return subscribed;
     }
 
     async publicProfile({ id, sourceComment }, user) {
@@ -342,7 +346,8 @@ export class Workshop {
             await this.atomic(async transaction => {
                 await this.create('templates', official.id, { owner: official.owner, status: published, category: meta.category,
                     title: meta.title, tags: meta.tags, updated: iso(), downloads: 0, trending: 0, trendPeriod: '',
-                    latest: version, pending: 0, rating: 0, ratings: 0, detail: JSON.stringify(meta) }, transaction);
+                    latest: version, pending: 0, rating: 0, ratings: 0, subscribers: 1, detail: JSON.stringify(meta) }, transaction);
+                await this.writeSubscription(official.id, official.owner, 'active', transaction);
                 await this.create('versions', rowId('version', official.id, version), { template: official.id, number: version,
                     status: published, asset, hash: pkg.hash, bytes: pkg.bytes,
                     data: JSON.stringify({ meta, changelog: '', screenshots: [] }) }, transaction);
@@ -353,6 +358,17 @@ export class Workshop {
         if (uploaded) await this.bump('storage', 'all', 1, pkg.bytes);
     }
 
+    async ensureOwnerSubscriptions() {
+        let cursor;
+        for (;;) {
+            const rows = await this.list('templates', [Query.orderAsc('$id'), ...(cursor ? [Query.cursorAfter(cursor)] : [])], 50);
+            for (const row of rows)
+                if (row.status !== 'removed')
+                    await this.subscription(row.$id, { id: row.owner }, true, true);
+            if (rows.length < 50) return;
+            cursor = rows.at(-1).$id;
+        }
+    }
 
     async publish(input, user) {
         const pkg = validatePackage(input.package);
@@ -373,6 +389,7 @@ export class Workshop {
         if (current) {
             requireOwner(current, user);
             if (current.pending || ['removed', 'hidden'].includes(current.status)) reject(409);
+            if (input.baseVersion != null && input.baseVersion !== String(current.latest)) reject(409);
         } else {
             const active = await this.list('templates', [eq('owner', user.id)], 50);
             if (active.length >= 50) reject(507);
@@ -395,11 +412,12 @@ export class Workshop {
             if (isNew) {
                 await this.create('templates', id, { owner: user.id, status: pending, category: meta.category,
                     title: meta.title, tags: meta.tags, updated: iso(), downloads: 0, trending: 0, trendPeriod: '',
-                    latest: 0, pending: number, rating: 0, ratings: 0, detail: JSON.stringify(meta) }, transaction);
+                    latest: 0, pending: number, rating: 0, ratings: 0, subscribers: 1, detail: JSON.stringify(meta) }, transaction);
+                await this.writeSubscription(id, user.id, 'active', transaction);
             } else {
                 const fresh = await this.must('templates', id, transaction);
                 requireOwner(fresh, user);
-                if (fresh.pending || ['removed', 'hidden'].includes(fresh.status)) reject(409);
+                if (fresh.pending || fresh.latest !== current.latest || ['removed', 'hidden'].includes(fresh.status)) reject(409);
                 await this.set('templates', id, { pending: number }, transaction);
             }
             await this.create('versions', rowId('version', id, number), { template: id, number, status: pending,
@@ -409,7 +427,7 @@ export class Workshop {
         return { id, version: String(number) };
     }
 
-    async download(input, ip, user) {
+    async download(input) {
         const id = validId(input.id);
         const current = await this.must('templates', id);
         if (current.status !== published) reject(404);
@@ -420,47 +438,47 @@ export class Workshop {
         const raw = Buffer.from(file).toString('utf8');
         const info = validatePackage(raw);
         if (version.hash !== info.hash || version.bytes !== info.bytes) reject(503);
-        if (input.record === true && (user || ip)) await this.recordDownload(current, version, user?.id ?? ip);
         return { package: raw, hash: version.hash, version: String(version.number) };
     }
 
-    async recordDownload(template, version, visitor) {
-        const date = new Date();
-        const period = date.toISOString();
-        const hour = period.slice(0, 13);
-        const month = period.slice(0, 7);
-        const monday = new Date(date);
-        monday.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
-        const week = monday.toISOString().slice(0, 10).replaceAll('-', '');
-        const salt = process.env.WORKSHOP_COUNTER_SALT;
-        if (!salt) return;
-        const visit = rowId('visit', salt, hour, template.$id, version.number, visitor);
-        try {
-            await this.create('usage', visit, { kind: 'visit', period: hour.replace(/[^0-9]/g, ''), count: 1, bytes: version.bytes });
-        } catch (exception) {
-            if (Number(exception.code) === 409) return;
-            throw exception;
+    async subscription(id, user, subscribe, onlyIfMissing = false) {
+        const kind = 'subscribe';
+        const key = rowId('interaction', kind, id, user.id);
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await this.atomic(async transaction => {
+                    const template = await this.must('templates', id, transaction);
+                    const owner = template.owner === user.id;
+                    if (owner && !subscribe) reject(403);
+                    if (subscribe && template.status !== published && (!owner || template.status === 'removed')) reject(404);
+                    const previous = await this.get('interactions', key, transaction);
+                    const wasSubscribed = previous?.state === 'active';
+                    if (previous && ((!owner && onlyIfMissing) || wasSubscribed === subscribe)) return { ok: true };
+                    const state = subscribe ? 'active' : 'inactive';
+                    await this.writeSubscription(id, user.id, state, transaction);
+                    if (wasSubscribed !== subscribe)
+                        await this.set('templates', id, { subscribers: Math.max(0, (template.subscribers ?? 0) + (subscribe ? 1 : -1)) }, transaction);
+                    return { ok: true };
+                });
+            } catch (error) {
+                if (Number(error.code) !== 409 || attempt >= 2) throw error;
+            }
         }
-        await this.rows.incrementRowColumn({ ...database, tableId: 'templates', rowId: template.$id, column: 'downloads', value: 1 });
-        if (template.trendPeriod === week) {
-            await this.rows.incrementRowColumn({ ...database, tableId: 'templates', rowId: template.$id, column: 'trending', value: 1 });
-        } else {
-            await this.set('templates', template.$id, { trendPeriod: week, trending: 1 });
-        }
-        await this.bump('download', month, 1, version.bytes);
+    }
+
+    writeSubscription(id, userId, state, transaction) {
+        return this.put('interactions', rowId('interaction', 'subscribe', id, userId),
+            { kind: 'subscribe', owner: userId, template: id, text: '', score: 0, state }, transaction);
     }
 
     async interact(action, input, user) {
         const id = validId(input.id);
         const template = await this.must('templates', id);
         if (template.status !== published) reject(404);
-        const kind = ({ unfavorite: 'favorite', unrate: 'rate' })[action] ?? action;
+        const kind = action === 'unrate' ? 'rate' : action;
         if (kind === 'rate' && template.owner === user.id) reject(403);
         const interaction = rowId('interaction', kind, id, user.id);
-        if (action === 'unfavorite') await this.delete('interactions', interaction);
-        else if (action === 'favorite') {
-            await this.put('interactions', interaction, { kind, owner: user.id, template: id, text: '', score: 0, state: '' });
-        } else if (kind === 'rate') {
+        if (kind === 'rate') {
             const removing = action === 'unrate';
             const score = removing ? 0 : input.rating;
             if (!removing && (!Number.isInteger(score) || score < 1 || score > 5)) reject();
@@ -545,11 +563,10 @@ export class Workshop {
 
 
     async moderation() {
-        const [possible, reports, stored, downloads, largest, versions, media] = await Promise.all([
+        const [possible, reports, stored, largest, versions, media] = await Promise.all([
             this.list('templates', [Query.greaterThan('pending', 0), order('$createdAt')], 30),
             this.list('interactions', [eq('kind', 'report'), eq('state', 'open'), order('$createdAt')], 30),
             this.get('usage', rowId('usage', 'storage', 'all')),
-            this.get('usage', rowId('usage', 'download', iso().slice(0, 7))),
             this.list('versions', [order('bytes')], 1),
             this.rows.listRows({ ...database, tableId: 'versions', queries: [Query.limit(1)], total: true }),
             this.get('usage', rowId('usage', 'storage-media', 'all'))
@@ -560,7 +577,7 @@ export class Workshop {
         }));
         return { pending: pendingEntries, reports: reports.map(row => ({
             id: row.$id, itemId: row.template, reason: row.text, date: row.$createdAt
-        })), usage: { storedBytes: stored?.bytes ?? 0, storedMediaBytes: media?.bytes ?? 0, monthlyDownloadBytes: downloads?.bytes ?? 0,
+        })), usage: { storedBytes: stored?.bytes ?? 0, storedMediaBytes: media?.bytes ?? 0,
             releases: versions.total, largestPackage: largest[0]?.bytes ?? 0,
             averageBytes: stored?.count ? stored.bytes / stored.count : 0 } };
     }

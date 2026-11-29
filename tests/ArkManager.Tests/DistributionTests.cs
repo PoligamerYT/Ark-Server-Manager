@@ -7,6 +7,26 @@ namespace ArkManager.Tests;
 public sealed class DistributionTests
 {
     [Fact]
+    public void GitHubReleaseNotesRenderMarkdownWithSafeLinks()
+    {
+        const string markdown = """
+            ## Changes
+
+            - **Ready** with `RCON`
+            - [Details](https://example.com/changes)
+            - [Unsafe URL](javascript:example)
+
+            <script>example</script>
+            """;
+        var rendered = ReleaseNotesMarkdown.Render(markdown, new Uri("https://github.com/example/repo/releases/tag/v1.0.0"));
+        Assert.Contains("<h2>Changes</h2>", rendered);
+        Assert.Contains("<li><strong>Ready</strong> with <code>RCON</code></li>", rendered);
+        Assert.Contains("href=\"https://example.com/changes\"", rendered);
+        Assert.DoesNotContain("href=\"javascript:", rendered);
+        Assert.DoesNotContain("<script>", rendered);
+    }
+
+    [Fact]
     public void TekMetadataPreservesEmptyNameAndPublishesOnlyDocumentedFields()
     {
         var root = TekMetadata.PublicDocument("""

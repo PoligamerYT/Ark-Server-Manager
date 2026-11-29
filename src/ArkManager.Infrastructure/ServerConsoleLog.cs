@@ -61,26 +61,39 @@ internal static class ServerConsoleLog
         }
     }
 
-    public static async Task<string> ReadAsync(string captured, string native, bool captureActive, CancellationToken token)
+    public static async Task<string> ReadAsync(string captured, string native, DateTime? started, CancellationToken token)
     {
-        var files = new[] { captured, native };
-        if (!captureActive && File.GetLastWriteTimeUtc(native) > File.GetLastWriteTimeUtc(captured))
-            files = [native, captured];
-        foreach (var file in files)
+        var nativeUpdated = File.GetLastWriteTimeUtc(native);
+        var capturedUpdated = File.GetLastWriteTimeUtc(captured);
+        var nativeTail = await ReadTailAsync(native, token);
+        var capturedTail = await ReadTailAsync(captured, token);
+        if (started is not { } start)
         {
-            var tail = await ReadTailAsync(file, token);
-            if (tail.Length > 0) return string.Join('\n', tail.Split('\n').Select(Redact));
+            var newest = nativeUpdated >= capturedUpdated ? nativeTail : capturedTail;
+            var other = nativeUpdated >= capturedUpdated ? capturedTail : nativeTail;
+            return Redacted(newest.Length > 0 ? newest : other);
         }
-        return "";
+        if (nativeUpdated < start && !nativeTail.Split('\n').Any(line => IsFromRun(line, start)))
+            nativeTail = "";
+        if (nativeTail.Length == 0) return Redacted(capturedTail);
+        if (capturedTail.Length == 0) return Redacted(nativeTail);
+
+        var nativeLines = nativeTail.Split('\n').Select(line => line.TrimEnd('\r')).ToHashSet(StringComparer.Ordinal);
+        var extra = capturedTail.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Length > 0 && !nativeLines.Contains(line));
+        return string.Join('\n', extra.Select(Redact).Append(Redacted(nativeTail)));
     }
 
     public static async Task<bool> StartupCompleteAsync(string path, DateTime started)
     {
         var tail = await ReadTailAsync(path, CancellationToken.None);
-        return tail.Split('\n').Any(line => line.Length > 25 && line[0] == '[' && line[24] == ']' &&
-            StartupComplete(line) && DateTime.TryParseExact(line.AsSpan(1, 23), "yyyy.MM.dd-HH.mm.ss:fff", CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var timestamp) && timestamp >= started);
+        return tail.Split('\n').Any(line => StartupComplete(line) && IsFromRun(line, started));
     }
+
+    private static bool IsFromRun(string line, DateTime started) => line.Length > 25 && line[0] == '[' && line[24] == ']' &&
+        DateTime.TryParseExact(line.AsSpan(1, 23), "yyyy.MM.dd-HH.mm.ss:fff", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var timestamp) && timestamp >= started;
+
+    private static string Redacted(string value) => string.Join('\n', value.Split('\n').Select(Redact));
 
     private static bool StartupComplete(string line)
     {

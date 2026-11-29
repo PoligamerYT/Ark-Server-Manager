@@ -123,7 +123,6 @@ Delete backup|Sicherung löschen|Supprimer la sauvegarde|Удалить резе
 Delete profile|Profil löschen|Supprimer le profil|Удалить профиль|Profili sil|删除配置|Eliminar perfil|Excluir perfil
 Delete snapshot|Schnappschuss löschen|Supprimer l’instantané|Удалить снимок|Anlık görüntüyü sil|删除快照|Eliminar instantánea|Excluir instantâneo
 Download|Herunterladen|Télécharger|Скачать|İndir|下载|Descargar|Baixar
-Download support ZIP|Diagnose-ZIP herunterladen|Télécharger le ZIP de diagnostic|Скачать архив диагностики|Destek ZIP dosyasını indir|下载诊断 ZIP|Descargar ZIP de diagnóstico|Baixar ZIP de diagnóstico
 Import|Importieren|Importer|Импортировать|İçe aktar|导入|Importar|Importar
 Export profile|Profil exportieren|Exporter le profil|Экспортировать профиль|Profili dışa aktar|导出配置|Exportar perfil|Exportar perfil
 Reload|Neu laden|Recharger|Перезагрузить|Yeniden yükle|重新加载|Recargar|Recarregar
@@ -400,6 +399,12 @@ Showing 100 results. Refine the search to see other entries.|100 Ergebnisse. Die
 Showing the 1,000 most recently updated save files.|Die 1.000 zuletzt aktualisierten Speicherdateien werden angezeigt.|Les 1 000 fichiers de sauvegarde les plus récents sont affichés.|Показаны 1 000 последних обновлённых сохранений.|En son güncellenen 1.000 kayıt dosyası gösteriliyor.|显示最近更新的 1,000 个存档文件。|Se muestran los 1000 archivos guardados más recientes.|Exibindo os 1000 arquivos salvos atualizados mais recentemente.
 Reading save files…|Speicherdateien werden gelesen…|Lecture des sauvegardes…|Чтение сохранений…|Kayıt dosyaları okunuyor…|正在读取存档文件…|Leyendo archivos guardados…|Lendo arquivos salvos…
 Installed version {0}|Installierte Version {0}|Version installée {0}|Установленная версия {0}|Kurulu sürüm {0}|已安装版本 {0}|Versión instalada {0}|Versão instalada {0}
+Build|Build|Compilation|Сборка|Derleme|构建|Compilación|Compilação
+GitHub release {0}|GitHub-Version {0}|Version GitHub {0}|Релиз GitHub {0}|GitHub sürümü {0}|GitHub 发行版 {0}|Versión de GitHub {0}|Versão do GitHub {0}
+Release notes|Versionshinweise|Notes de version|Примечания к выпуску|Sürüm notları|发行说明|Notas de la versión|Notas da versão
+Update now|Jetzt aktualisieren|Mettre à jour maintenant|Обновить сейчас|Şimdi güncelle|立即更新|Actualizar ahora|Atualizar agora
+Roll back panel binaries|Vorherige Panel-Version wiederherstellen|Rétablir la version précédente du panneau|Восстановить предыдущую версию панели|Önceki panel sürümüne dön|回退面板版本|Volver a la versión anterior del panel|Restaurar a versão anterior do painel
+Update history|Update-Verlauf|Historique des mises à jour|История обновлений|Güncelleme geçmişi|更新历史|Historial de actualizaciones|Histórico de atualizações
 Download {0}|{0} herunterladen|Télécharger {0}|Скачать {0}|{0} sürümünü indir|下载 {0}|Descargar {0}|Baixar {0}
 Manager version {0} is available.|Manager-Version {0} ist verfügbar.|La version {0} du gestionnaire est disponible.|Доступна версия менеджера {0}.|Yöneticinin {0} sürümü kullanılabilir.|管理器版本 {0} 可用。|Ya está disponible la versión {0} del administrador.|A versão {0} do gerenciador está disponível.
 This manager is up to date.|Der Manager ist auf dem neuesten Stand.|Le gestionnaire est à jour.|Менеджер обновлён до последней версии.|Bu yönetici güncel.|管理器已是最新版本。|El administrador está actualizado.|O gerenciador está atualizado.

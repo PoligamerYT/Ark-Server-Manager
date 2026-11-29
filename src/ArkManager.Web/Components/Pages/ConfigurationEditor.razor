@@ -175,8 +175,6 @@
     [Parameter] public Func<string, ConfigFile, ConfigFile>? WriteTemplateConfig { get; set; }
     [Parameter] public bool SurvivalOfTheFittest { get; set; }
     [Parameter] public bool CanEdit { get; set; }
-    [Parameter] public string? InitialLegacyProfile { get; set; }
-    [Parameter] public EventCallback OnProfilePreviewed { get; set; }
     [Parameter] public EventCallback OnSaved { get; set; }
     private string Kind = "GameUserSettings";
     private bool TemplateMode => ReadTemplateConfig is not null;
@@ -237,7 +235,6 @@
     private bool IsError;
     private bool Dirty => Text != Original.Text;
     private bool HasDraft(string file) => file == Kind ? Dirty : drafts.TryGetValue(file, out var draft) && draft.Original.Text != draft.Text;
-    private bool notifyPreview;
 
     protected override void OnInitialized()
     {
@@ -248,39 +245,6 @@
         }
         RefreshPresets();
         Load();
-        if (InitialLegacyProfile is { } profile)
-        {
-            PreviewLegacyProfile(profile);
-            notifyPreview = true;
-        }
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender && notifyPreview)
-            await OnProfilePreviewed.InvokeAsync();
-    }
-
-    private void PreviewLegacyProfile(string json)
-    {
-        try
-        {
-            var files = new Dictionary<string, (ConfigFile Original, string Text)>();
-            var count = 0;
-            foreach (var file in new[] { "GameUserSettings", "Game", "Engine" })
-            {
-                var original = file == Kind ? Original : ReadFile(file);
-                var (text, values) = LegacySettingsImport.Merge(json, original.Text, file, Catalog.Entries.Where(entry => entry.File == file));
-                files[file] = (original, text);
-                count += values;
-            }
-            foreach (var (file, draft) in files)
-                drafts[file] = draft;
-            Text = drafts[Kind].Text;
-            Message = count == 0 ? "The profile has no settings to preview." : PageText.Format("Previewing {0} ASM settings. Review and save each INI file separately.", count);
-            IsError = false;
-        }
-        catch (Exception exception) { Message = ServerManager.Error(exception); IsError = true; }
     }
 
     private void SwitchFile(ChangeEventArgs args)

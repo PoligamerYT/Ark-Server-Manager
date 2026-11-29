@@ -55,7 +55,7 @@ internal sealed class CommunityCloud(HttpClient client, IConfiguration config, I
         if (status >= 400) throw new CommunityCloudException(status);
         if (!execution.TryGetProperty("responseBody", out var body) || body.ValueKind != JsonValueKind.String)
             throw new CommunityCloudException(502);
-        if (action is "delete" or "profile") cache.Remove(DefaultCatalogCacheKey);
+        if (action is "delete" or "profile" or "subscribe" or "unsubscribe" or "subscribe-default") cache.Remove(DefaultCatalogCacheKey);
         try { return JsonSerializer.Deserialize<T>(body.GetString()!, Json); }
         catch (JsonException) { throw new CommunityCloudException(502); }
     }
@@ -73,14 +73,15 @@ internal sealed class CommunityCloud(HttpClient client, IConfiguration config, I
     public Task<CommunityDetail?> Detail(string id, string? session, CancellationToken cancellation, string? commentsAfter = null) =>
         Run<CommunityDetail>("detail", new { id, commentsAfter }, session, cancellation);
 
-    public async Task<CommunityDownload> Download(string id, string version, bool record, CancellationToken cancellation,
+    public async Task<CommunityDownload> Download(string id, string version, CancellationToken cancellation,
         CommunityRelease? release = null)
     {
         var key = ("community-package-v1", id, version);
-        if (!record && cache.TryGetValue(key, out CommunityDownload? cached) && cached is not null)
+        if (cache.TryGetValue(key, out CommunityDownload? cached) && cached is not null)
             return cached;
-        var item = await Run<CommunityDownload>("download", new { id, version, record }, null, cancellation);
-        if (item is null || item.Hash != CommunityPreset.Hash(item.Package)) throw new CommunityCloudException(502);
+        var item = await Run<CommunityDownload>("download", new { id, version }, null, cancellation);
+        if (item is null || item.Version != version || item.Hash != CommunityPreset.Hash(item.Package) ||
+            release is not null && release.Hash != item.Hash) throw new CommunityCloudException(502);
         _ = CommunityPreset.Decode(item.Package);
         if (item.Package == CommunityPreset.EmptyPackageCarrier)
         {
@@ -95,8 +96,20 @@ internal sealed class CommunityCloud(HttpClient client, IConfiguration config, I
         return item;
     }
 
+    public async Task InstallSubscription(CommunityDetail detail, ProfileTemplateLibrary library, CancellationToken cancellation)
+    {
+        var item = detail.Item;
+        if (item.Status != "published") throw new CommunityCloudException(404);
+        var release = detail.ReleaseForVersion(item.Version);
+        var package = await Download(item.Id, item.Version, cancellation, release);
+        var mods = detail.ModsForVersion(item.Version);
+        if (CommunityPreset.IsOfficial(item.Id))
+            library.InstallOfficial(package.Version, package.Package, mods, subscribe: true);
+        else
+            library.Install(item.Id, package.Version, item.Title, package.Package, mods, subscribe: true);
+    }
+
     public long StorageWarningBytes => config.GetValue("CommunityWorkshop:StorageWarningBytes", 1_000_000_000L);
-    public long DownloadWarningBytes => config.GetValue("CommunityWorkshop:DownloadWarningBytes", 2_000_000_000L);
     public bool MediaEnabled => Enabled && MediaDomain is not null;
     private string? MediaDomain => config["CommunityWorkshop:MediaDomain"] ??
         (project == DefaultProject && endpoint == DefaultEndpoint
@@ -225,14 +238,14 @@ internal sealed class CommunityCloud(HttpClient client, IConfiguration config, I
 }
 
 internal sealed record CommunityEntry(string Id, string OwnerId, string Creator, string Title, string Category, string[] Tags,
-    string Description, string Version, string Status, int Downloads, double Rating, int Ratings, string Compatibility, string? Cover);
+    string Description, string Version, string Status, int Subscribers, double Rating, int Ratings, string Compatibility, string? Cover);
 internal sealed record CommunityBrowse(CommunityEntry[] Items, string? Next, CommunityEntry? Official = null, bool PublicProfiles = false);
 internal sealed record CommunityRelease(string Version, string Changelog, string Hash, int Bytes, string Date, string Status, string[] Screenshots);
 internal sealed record CommunityComment(string Id, string Creator, string Text, DateTimeOffset Date, bool IsTemplateAuthor = false,
     string? Avatar = null, string? CreatorId = null, bool CanRemove = false, bool CreatorModerator = false, string? CreatorRole = null);
 internal sealed record CommunityDetail(CommunityEntry Item, CommunityRelease[] Versions, CommunityComment[] Comments, bool Pending,
-    string? Avatar, int? ViewerRating = null, string? NextComments = null, bool? ViewerFavorited = null, bool PublicProfiles = false,
-    bool CreatorModerator = false, string? CreatorRole = null)
+    string? Avatar, int? ViewerRating = null, string? NextComments = null, bool PublicProfiles = false,
+    bool CreatorModerator = false, string? CreatorRole = null, bool ViewerSubscribed = false)
 {
     public CommunityRelease? ReleaseForVersion(string version) => Versions.FirstOrDefault(release => release.Version == version);
 
@@ -240,10 +253,10 @@ internal sealed record CommunityDetail(CommunityEntry Item, CommunityRelease[] V
         ? CommunityModList.Read(release.Changelog).Mods : [];
 }
 internal sealed record CommunityDownload(string Package, string Hash, string Version);
-internal sealed record CommunityAccount(string Id, string Name, string Bio, bool Moderator, CommunityEntry[] Uploads, CommunityEntry[] Favorites,
+internal sealed record CommunityAccount(string Id, string Name, string Bio, bool Moderator, CommunityEntry[] Uploads,
     string? Avatar, bool Suspended = false, string? Role = null);
 internal sealed record CommunityPublicProfile(string Id, string Name, string Bio, string? Avatar, CommunityEntry[] Uploads,
     bool Moderator = false, string? Role = null);
 internal sealed record CommunityModeration(CommunityEntry[] Pending, CommunityReport[] Reports, CommunityUsage Usage);
 internal sealed record CommunityReport(string Id, string ItemId, string Reason, string Date);
-internal sealed record CommunityUsage(long StoredBytes, long MonthlyDownloadBytes, int Releases, long LargestPackage, double AverageBytes, long StoredMediaBytes);
+internal sealed record CommunityUsage(long StoredBytes, int Releases, long LargestPackage, double AverageBytes, long StoredMediaBytes);

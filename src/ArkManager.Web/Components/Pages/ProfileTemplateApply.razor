@@ -1,0 +1,183 @@
+@inject ProfileTemplateLibrary Templates
+@inject ServerManager Manager
+@inject ScheduleStore Schedules
+@inject CommunityState Community
+
+<section class="panel" aria-labelledby="profile-template-heading">
+    <div class="panel-heading">
+        <h2 id="profile-template-heading">@PageText["Apply a template"]</h2>
+    </div>
+    @if (Options.Count == 0)
+    {
+        <p>@PageText["Save a private template or subscribe to a Workshop template to use it here."]</p>
+    }
+    else
+    {
+        <div class="template-picker">
+            <label>@PageText["Template"]
+                <select @bind="Key" @bind:after="ResetPreview" disabled="@(!CanEdit)">
+                    <option value="">@PageText["No template"]</option>
+                    @foreach (var option in Options)
+                    {
+                        <option value="@option.Key">@(option.CommunityId == CommunityPreset.Builtin ? PageText[option.Name] : option.Name)</option>
+                    }
+                </select>
+            </label>
+            <button disabled="@(!CanEdit || Key.Length == 0)" @onclick="PreviewSettings">@PageText["Preview settings"]</button>
+        </div>
+        @if (!CanEdit)
+        {
+            <p class="muted">@PageText["Stop the server before applying a template."]</p>
+        }
+    }
+    @if (Message is not null)
+    {
+        <p class="notice @(Failed ? "error" : "")" role="@(Failed ? "alert" : "status")">@PageText[Message]</p>
+    }
+    @if (WorkshopPreview is not null || PrivatePreview is not null)
+    {
+        <div class="template-preview">
+            <h3>@PageText["Preview changes"]</h3>
+            @if (Differences.Count == 0)
+            {
+                <p>@PageText["This profile already matches the template."]</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table><thead><tr><th>@PageText["Apply"]</th><th>@PageText["Setting"]</th><th>@PageText["Current"]</th><th>@PageText["New"]</th></tr></thead>
+                        <tbody>
+                            @foreach (var change in Differences)
+                            {
+                                <tr>
+                                    <td><input type="checkbox" disabled="@(!CanEdit)" checked="@Selection.Contains(change.Index)"
+                                               aria-label="@PageText.Format("Apply {0}", PageText[change.Name])" @onchange="e => Select(change.Index, e)" /></td>
+                                    <td>
+                                        @PageText[change.Name]
+                                        @if (change.Location is { } location) { <small class="template-setting-location">@PageText[location]</small> }
+                                    </td>
+                                    <td class="template-setting-value">@(change.Before is null ? PageText["Game default"] : PageText[change.Before])</td>
+                                    <td class="template-setting-value">@(change.After is null ? PageText["Game default"] : PageText[change.After])</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <button class="primary" disabled="@(!CanEdit || Selection.Count == 0)" @onclick="Apply">
+                    @PageText["Back up and apply selected settings"]
+                </button>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ServerProfile Profile { get; set; } = null!;
+    [Parameter] public bool CanEdit { get; set; }
+    [Parameter] public EventCallback<bool> OnApplied { get; set; }
+
+    private string Key = "";
+    private string? Message;
+    private bool Failed;
+    private long TargetRevision;
+    private string? TemplateRevision;
+    private CommunityPreview? WorkshopPreview;
+    private PrivateTemplatePreview? PrivatePreview;
+    private IReadOnlyList<CommunityDifference> Differences = [];
+    private readonly HashSet<int> Selection = [];
+    private IReadOnlyList<ProfileTemplateOption> Options = [];
+
+    protected override void OnInitialized() => ReadOptions();
+
+    private void ReadOptions() => Options = Templates.List().Where(option => option.SurvivalOfTheFittest == Profile.SurvivalOfTheFittest).ToArray();
+
+    private void ResetPreview()
+    {
+        WorkshopPreview = null;
+        PrivatePreview = null;
+        Differences = [];
+        Selection.Clear();
+        Message = null;
+        Failed = false;
+    }
+
+    private void PreviewSettings()
+    {
+        ResetPreview();
+        try
+        {
+            if (!CanEdit || Key.Length == 0) return;
+            var target = Manager.Profile(Profile.Id);
+            Manager.CheckTemplateTarget(target.Id, target.Revision);
+            TargetRevision = target.Revision;
+            var template = Templates.Open(Key);
+            TemplateRevision = ProfileTemplateLibrary.Fingerprint(template);
+            if (template.Package is { } package)
+            {
+                WorkshopPreview = CommunityPreset.Preview(Manager, target.Id, template.Option.CommunityId!, template.Option.Version!,
+                    package, CommunityPreset.Hash(package), template.Mods);
+                Differences = WorkshopPreview.Differences;
+            }
+            else if (template.Profile is { } source && source.SurvivalOfTheFittest == target.SurvivalOfTheFittest)
+            {
+                PrivatePreview = new(Manager, Schedules, target, template);
+                Differences = PrivatePreview.Differences;
+            }
+            else throw new ManagerException("Choose a template for this server edition.");
+            Selection.UnionWith(Differences.Select(change => change.Index));
+        }
+        catch (Exception error)
+        {
+            ResetPreview();
+            ReadOptions();
+            Fail(error);
+        }
+    }
+
+    private async Task Apply()
+    {
+        if (!CanEdit || Selection.Count == 0) return;
+        try
+        {
+            var replacingLaunchSettings = Templates.Use(Key, template =>
+            {
+                if (ProfileTemplateLibrary.Fingerprint(template) != TemplateRevision)
+                    throw new ManagerException("This template changed. Review the current version and try again.");
+                Manager.CheckTemplateTarget(Profile.Id, TargetRevision);
+                if (WorkshopPreview is { } preview)
+                {
+                    CommunityPreset.Apply(Manager, preview, Selection);
+                    try { Community.Record(preview, Selection); }
+                    catch (IOException)
+                    {
+                        Message = "Settings were applied and backed up. The installed-template record could not be saved.";
+                    }
+                }
+                return PrivatePreview?.Apply(Manager, Schedules, Selection) == true;
+            });
+            var notice = Message ?? "Selected template settings applied.";
+            ResetPreview();
+            Message = notice;
+            await OnApplied.InvokeAsync(replacingLaunchSettings);
+        }
+        catch (Exception error)
+        {
+            ResetPreview();
+            ReadOptions();
+            Fail(error);
+        }
+    }
+
+    private void Select(int id, ChangeEventArgs value)
+    {
+        if (value.Value is true) Selection.Add(id);
+        else Selection.Remove(id);
+    }
+
+    private void Fail(Exception error)
+    {
+        Failed = true;
+        Message = ServerManager.Error(error);
+    }
+
+}

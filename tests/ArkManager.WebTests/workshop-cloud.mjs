@@ -4,7 +4,8 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
 
 const require = createRequire(new URL('../../workshop/package.json', import.meta.url));
-const { Client, Query, Storage, TablesDB, Users } = require('node-appwrite');
+const { Client, ExecutionMethod, Functions, Query, Storage, TablesDB, Users } = require('node-appwrite');
+const officialId = require('./contract.json').baseline.listing.id;
 const sharp = require('sharp');
 const key = process.env.WORKSHOP_APPWRITE_PROVISIONING_KEY;
 const adminPassword = process.env.ARK_TEST_PASSWORD;
@@ -79,13 +80,52 @@ try {
     await page.getByText('Template submitted for review.').waitFor();
     await page.getByRole('heading', { name: 'Workshop browser fixture ' + fixture }).waitFor();
     assert.equal(await page.getByRole('heading', { name: 'Apply to a server' }).count(), 0);
-    await page.reload();
-    await page.getByRole('link', { name: 'My Workshop' }).waitFor();
+    const templateId = new URL(page.url()).searchParams.get('id');
+    assert.ok(templateId);
+    phase = 'checking author subscriptions and published edits';
+    assert.equal(await page.getByRole('button', { name: 'Unsubscribe', exact: true }).count(), 0);
+    await page.getByRole('link', { name: 'Installed templates', exact: true }).click();
+    const subscriptions = page.getByRole('region', { name: 'Subscriptions', exact: true });
+    const ownRow = subscriptions.locator('.community-line').filter({ hasText: 'Workshop browser fixture ' + fixture });
+    await ownRow.getByRole('link', { name: 'Edit template', exact: true }).click();
+    await page.getByText('There is a version awaiting review.').waitFor();
+    const versions = await tables.listRows({ databaseId, tableId: 'versions', queries: [Query.equal('template', [templateId]), Query.limit(2)] });
+    assert.equal(versions.rows.length, 1);
+    await tables.updateRow({ databaseId, tableId: 'versions', rowId: versions.rows[0].$id, data: { status: 'published' } });
+    await tables.updateRow({ databaseId, tableId: 'templates', rowId: templateId, data: { status: 'published', pending: 0, latest: 1 } });
+    await page.context().clearCookies({ name: 'ark-manager' });
+    await page.goto('/community-workshop?id=' + templateId);
+    await page.getByRole('heading', { name: 'Template settings', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Edit template', exact: true }).click();
+    assert.equal(await page.locator('input[name="setting-3"]').inputValue(), '1');
+    await page.locator('input[name="setting-3"]').fill('4');
+    await page.getByLabel('Title', { exact: true }).fill('Revised browser fixture ' + fixture);
+    await page.getByRole('button', { name: 'Submit for review', exact: true }).click();
+    await page.getByText('Template submitted for review.').waitFor();
+    await page.getByRole('heading', { name: 'Workshop browser fixture ' + fixture }).waitFor();
+    await page.getByText('There is a version awaiting review.').waitFor();
+    phase = 'checking Workshop profile and avatar controls';
+    await page.getByRole('link', { name: 'My Workshop' }).click();
+    await page.getByRole('heading', { name: 'My Workshop' }).waitFor();
+    await page.getByRole('button', { name: 'Save profile', exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: /My Uploads|Subscriptions|Favorites/ }).count(), 0);
+    assert.equal(await page.getByRole('link', { name: /Download my Workshop|Moderation/ }).count(), 0);
+    await page.evaluate(() => window.arkTheme.select('zero-two'));
+    const avatarButton = page.getByRole('button', { name: 'Avatar options' });
+    const avatar = await page.locator('[data-avatar-profile] .community-avatar').boundingBox();
+    const button = await avatarButton.boundingBox();
+    assert.ok(avatar && button);
+    assert.equal(await avatarButton.evaluate(element => getComputedStyle(element).position), 'absolute');
+    assert.ok(button.x < avatar.x + avatar.width && button.y < avatar.y + avatar.height);
+    assert.ok(button.x > avatar.x + avatar.width / 2 && button.y > avatar.y + avatar.height / 2);
+    const restricted = await page.goto('/community-workshop?moderate=1');
+    assert.equal(restricted.status(), 403);
+    await page.getByText('Your account cannot access this page.').waitFor();
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.getByText('Signed out of Community Workshop.').waitFor();
     assert.equal(await page.getByRole('link', { name: 'My Workshop' }).count(), 0);
     assert.deepEqual(messages, []);
-    console.log('Live browser OTP request and code exchange, persistent session, resume publish, screenshot upload and sign-out verified.');
+    console.log('Live browser verified OTP, publishing, owner subscriptions, version settings, edits awaiting review, and avatar placement.');
 } catch (error) {
     console.error('Workshop browser failed while ' + phase + ' (' + error.name + ').');
     if (error.name === 'AssertionError') console.error(String(error.message).split('\n')[0]);
@@ -104,6 +144,18 @@ try {
             databaseId, tableId, queries: [Query.equal(field, [id]), Query.limit(50)]
         });
         const remove = (tableId, rowId) => tables.deleteRow({ databaseId, tableId, rowId });
+        await cleanup(async () => {
+            const interactions = (await rows('interactions', userId)).rows;
+            if (interactions.some(row => row.kind === 'subscribe' && row.template === officialId && row.state === 'active')) {
+                const session = await users.createSession({ userId });
+                const userClient = new Client().setEndpoint(endpoint).setProject(project).setSession(session.secret);
+                const result = await new Functions(userClient).createExecution({ functionId: 'ark-community-v1', method: ExecutionMethod.POST,
+                    body: JSON.stringify({ action: 'unsubscribe', data: { id: officialId } }), headers: { 'content-type': 'application/json' } });
+                assert.equal(result.responseStatusCode, 200);
+            }
+            for (const item of interactions.filter(row => row.kind === 'subscribe'))
+                await remove('interactions', item.$id);
+        });
         await cleanup(async () => {
             const own = await rows('templates', userId);
             for (const template of own.rows) {

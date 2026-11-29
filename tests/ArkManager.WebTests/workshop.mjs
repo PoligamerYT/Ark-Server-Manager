@@ -29,6 +29,7 @@ try {
         await lan.close();
     }
     await page.goto('/community-workshop');
+    assert.equal(await page.getByRole('link', { name: 'Moderation', exact: true }).count(), 0);
     await page.getByText('Community catalog is offline. Official Server Settings is still available.').waitFor();
     await page.getByText('Subscribed', { exact: true }).waitFor();
     await page.waitForFunction(() => document.activeElement === document.querySelector('main.community > h1'));
@@ -63,6 +64,8 @@ try {
     await page.goto('/community-workshop?id=builtin%3Aofficial-baseline&mode=pvp');
     await page.getByRole('button', { name: 'Unsubscribe', exact: true }).click();
     await page.getByRole('button', { name: 'Subscribe', exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Apply to a server' }).count(), 0);
+    assert.equal(await page.getByRole('link', { name: 'Download template', exact: true }).count(), 1);
     assert.match(page.url(), /mode=pvp/);
     await page.goto('/');
     await page.locator('[data-ready="true"]').waitFor();
@@ -107,7 +110,49 @@ try {
     await page.getByRole('button', { name: 'Save template changes' }).click();
     await page.getByText('Private template saved.').waitFor();
     await page.getByRole('link', { name: 'Installed templates', exact: true }).click();
-    await page.getByRole('link', { name: 'Edited private fixture', exact: true }).waitFor();
+    await page.getByRole('region', { name: 'Private templates', exact: true })
+        .getByRole('link', { name: 'Edited private fixture', exact: true }).waitFor();
+    await page.getByRole('region', { name: 'Subscriptions', exact: true })
+        .getByRole('link', { name: 'Official Server Settings', exact: true }).waitFor();
+
+    const openProfileTemplates = async () => {
+        await page.goto('/');
+        await page.locator('[data-ready="true"]').waitFor();
+        await page.getByRole('button', { name: 'Workshop browser fixture' }).click();
+        await page.getByRole('button', { name: 'Configuration', exact: true }).click();
+        return page.getByRole('region', { name: 'Apply a template' });
+    };
+    let profileTemplates = await openProfileTemplates();
+    await profileTemplates.getByRole('combobox', { name: 'Template', exact: true }).selectOption('official:pvp');
+    await profileTemplates.getByRole('button', { name: 'Preview settings', exact: true }).click();
+    await profileTemplates.getByRole('heading', { name: 'Preview changes' }).waitFor();
+    await profileTemplates.getByRole('button', { name: 'Back up and apply selected settings' }).click();
+    await profileTemplates.getByText('Selected template settings applied.').waitFor();
+    await page.goto('/community-workshop?id=builtin%3Aofficial-baseline');
+    await page.getByRole('button', { name: 'Unsubscribe', exact: true }).click();
+    await page.getByRole('button', { name: 'Subscribe', exact: true }).waitFor();
+    profileTemplates = await openProfileTemplates();
+    assert.equal(await profileTemplates.locator('option[value^="official:"]').count(), 0);
+    await profileTemplates.getByRole('combobox', { name: 'Template', exact: true }).selectOption({ label: 'Edited private fixture' });
+    await profileTemplates.getByRole('button', { name: 'Preview settings', exact: true }).click();
+    const players = profileTemplates.getByRole('row').filter({ hasText: 'Maximum players' });
+    const xp = profileTemplates.getByRole('row').filter({ hasText: 'XPMultiplier' });
+    assert.equal(await players.getByRole('cell').nth(2).textContent(), '70');
+    assert.equal(await players.getByRole('cell').nth(3).textContent(), '82');
+    assert.equal(await xp.getByRole('cell').nth(2).textContent(), '1');
+    assert.equal(await xp.getByRole('cell').nth(3).textContent(), '2');
+    await xp.getByRole('checkbox', { name: 'Apply XPMultiplier' }).uncheck();
+    const profilesBefore = await (await page.request.get('/api/profiles')).json();
+    await profileTemplates.getByRole('button', { name: 'Back up and apply selected settings' }).click();
+    await profileTemplates.getByText('Selected template settings applied.').waitFor();
+    const profilesAfter = await (await page.request.get('/api/profiles')).json();
+    const before = profilesBefore.find(profile => profile.name === 'Workshop browser fixture');
+    const after = profilesAfter.find(profile => profile.id === before.id);
+    assert.equal(after.maxPlayers, 82);
+    const config = await (await page.request.get('/api/profiles/' + after.id + '/ini/GameUserSettings')).json();
+    assert.match(config.text, /XPMultiplier=1(?:\r?\n|$)/);
+    for (const field of ['directory', 'gamePort', 'queryPort', 'rconPort']) assert.equal(after[field], before[field]);
+    await page.goto('/community-workshop?installed=1');
 
     const edition = await page.evaluate(() => {
         const values = document.querySelector('meta[name="ark-editions"]').content.split(' ');
@@ -161,22 +206,20 @@ try {
     await page.evaluate(active => window.arkTheme.select(active), edition);
     await modeToggle.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'New profile', exact: true }).first().click();
+    assert.equal(await page.getByRole('button', { name: 'Import server' }).count(), 0);
+    await page.getByLabel('Query port', { exact: true }).fill('27119');
     await page.getByLabel('Profile template').selectOption({ label: 'Edited private fixture' });
     await page.waitForFunction(() => [...document.querySelectorAll('input[type="number"]')].some(input =>
         input.value === '82' && input.closest('label')?.textContent.trim() === 'Maximum players'));
     await page.getByText('TEKWrapper is scheduled to install after the ARK server files are ready.').waitFor();
     assert.equal(await page.getByLabel('Installation directory', { exact: true }).inputValue(), '');
+    assert.equal(await page.getByLabel('Query port', { exact: true }).inputValue(), '27119');
     await page.getByLabel('Profile name').fill('Private template clone');
     await page.getByRole('button', { name: 'Save profile' }).click();
     await page.getByRole('heading', { name: 'Private template clone' }).waitFor();
+    assert.equal(await page.getByRole('link', { name: 'Export profile' }).count(), 0);
     await page.getByRole('link', { name: 'Community Workshop', exact: true }).click();
-    await page.getByRole('link', { name: 'Official Server Settings' }).click();
-    await page.getByLabel('Variant').selectOption('pvp');
-    await page.getByRole('button', { name: 'Show settings' }).click();
-    await page.getByRole('button', { name: 'Preview settings' }).click();
-    await page.getByRole('heading', { name: 'Preview changes' }).waitFor();
-    await page.getByRole('button', { name: 'Back up and apply selected settings' }).click();
-    await page.getByText('Selected settings applied and the previous configuration backed up.').waitFor();
+    await page.getByRole('link', { name: 'Installed templates', exact: true }).click();
     await page.getByLabel('Confirm restore').check();
     await page.getByRole('button', { name: 'Restore backup' }).click();
     await page.getByText('Previous settings restored.').waitFor();

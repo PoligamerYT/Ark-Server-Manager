@@ -50,7 +50,7 @@ const meta = { title: 'Verification ' + testId, category: 'PvE', tags: 'verifica
 try {
     const anonymous = client();
     await call(anonymous, 'health');
-    const empty = await call(anonymous, 'browse', { category: 'PvE', tag: 'verification', sort: 'trending' });
+    const empty = await call(anonymous, 'browse', { category: 'PvE', tag: 'verification', sort: 'popular' });
     assert.ok(Array.isArray(empty.items));
     phase = 'set up ordinary cloud users';
     const a = await makeUser('A');
@@ -78,7 +78,10 @@ try {
     const proposal = await call(b.client, 'publish',
         { ...meta, id: '', ownerId: a.userId, screenshots: screenshot ? [screenshot] : [] });
     templateId = proposal.id;
-    assert.equal((await call(b.client, 'detail', { id: templateId })).item.ownerId, b.userId);
+    const ownPending = await call(b.client, 'detail', { id: templateId });
+    assert.equal(ownPending.item.ownerId, b.userId);
+    assert.equal(ownPending.viewerSubscribed, true);
+    await call(b.client, 'unsubscribe', { id: templateId }, 403);
     await call(anonymous, 'detail', { id: templateId }, 404);
     await call(a.client, 'publish', { ...meta, id: templateId }, 403);
     await call(a.client, 'delete', { id: templateId }, 403);
@@ -128,13 +131,22 @@ try {
     }
     const discovered = await call(anonymous, 'browse', { category: 'PvE', tag: 'verification', search: testId, sort: 'recent' });
     assert.ok(discovered.items.some(entry => entry.id === templateId));
-    assert.equal((await call(anonymous, 'download', { id: templateId, version: '1', record: false })).package, samplePackage);
-    assert.equal((await call(anonymous, 'download', { id: templateId, version: '1', record: true })).package, samplePackage);
-    await call(a.client, 'favorite', { id: templateId });
+    assert.equal((await call(anonymous, 'download', { id: templateId, version: '1' })).package, samplePackage);
+    assert.equal((await call(anonymous, 'detail', { id: templateId })).item.subscribers, 1);
+    await call(a.client, 'subscribe', { id: templateId });
+    await call(a.client, 'subscribe', { id: templateId });
+    await call(b.client, 'subscribe', { id: templateId });
+    assert.equal((await call(anonymous, 'detail', { id: templateId })).item.subscribers, 2);
+    assert.ok((await call(a.client, 'subscriptions')).some(item => item.id === templateId));
+    await call(b.client, 'unsubscribe', { id: templateId }, 403);
+    await call(a.client, 'unsubscribe', { id: templateId });
+    await call(a.client, 'unsubscribe', { id: templateId });
+    await call(a.client, 'subscribe', { id: templateId });
     await call(a.client, 'rate', { id: templateId, rating: 4 });
     await call(a.client, 'comment', { id: templateId, text: 'Temporary comment' });
     await call(a.client, 'report', { id: templateId, text: 'Temporary report' });
     const detail = await call(anonymous, 'detail', { id: templateId });
+    assert.equal(detail.item.subscribers, 2);
     assert.equal(detail.item.rating, 4);
     assert.equal(detail.comments[0].text, 'Temporary comment');
     assert.equal(detail.comments[0].creatorId, a.userId);
@@ -151,7 +163,7 @@ try {
     const viewer = await call(a.client, 'detail', { id: templateId });
     assert.equal(viewer.comments[0].canRemove, true);
     assert.equal(viewer.viewerRating, 4);
-    assert.equal(viewer.viewerFavorited, true);
+    assert.equal(viewer.viewerSubscribed, true);
     await call(a.client, 'rate', { id: templateId, rating: 5 });
     const rerated = await call(anonymous, 'detail', { id: templateId });
     assert.equal(rerated.item.rating, 5);
@@ -171,14 +183,21 @@ try {
     const moderatorProfile = await call(anonymous, 'public-profile', { id: moderator.userId, sourceComment: moderatorComment.id });
     assert.ok(moderatorProfile.moderator);
     assert.equal(moderatorProfile.role, 'moderator');
-    await call(b.client, 'publish', { ...meta, id: templateId, changelog: 'Second revision' });
+    const revisedTitle = meta.title + ' revised';
+    const revisedPackage = '{"v":1,"g":"ase","s":{"3":4,"5":3}}';
+    await call(b.client, 'publish', { ...meta, id: templateId, baseVersion: '999', title: revisedTitle, package: revisedPackage }, 409);
+    await call(b.client, 'publish', { ...meta, id: templateId, baseVersion: '1', title: revisedTitle, package: revisedPackage, changelog: 'Second revision' });
     assert.equal((await call(anonymous, 'detail', { id: templateId })).item.version, '1');
+    assert.equal((await call(anonymous, 'download', { id: templateId, version: '1' })).package, samplePackage);
     await call(moderator.client, 'approve', { id: templateId });
-    assert.equal((await call(anonymous, 'detail', { id: templateId })).item.version, '2');
+    const revised = await call(anonymous, 'detail', { id: templateId });
+    assert.equal(revised.item.version, '2');
+    assert.equal(revised.item.title, revisedTitle);
+    assert.equal((await call(anonymous, 'download', { id: templateId, version: '2' })).package, revisedPackage);
     await call(b.client, 'delete', { id: templateId });
     await call(b.client, 'detail', { id: templateId }, 404);
     await call(anonymous, 'download', { id: templateId, version: '2' }, 404);
-    console.log('Cloud publication, moderation, search, download, rating, favorite, report and version lifecycle verified.');
+    console.log('Cloud publication, moderation, search, download, rating, subscriptions, reports and version lifecycle verified.');
     phase = 'verify keyless token exchange and sign-out';
     let exchangePath, exchangeData;
     try {

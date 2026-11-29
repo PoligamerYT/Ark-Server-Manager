@@ -20,7 +20,8 @@
 }
 
 :root[data-edition="cc"], [data-preview="cc"] {
-    --edition-heading-font: Georgia, "Times New Roman", serif;
+    --edition-heading-font: "Times New Roman", serif;
+    font-family: var(--edition-heading-font);
     --edition-control-shape: .9rem .3rem;
     --edition-status-shape: 1rem .35rem;
     --edition-dot-shape: 15%;
@@ -84,7 +85,11 @@
 :root[data-edition] :is(h1, h2, .metric strong) {
     font-family: var(--edition-heading-font);
 }
-:root[data-edition] :where(button:not(.text-button, .server-link, .import-link, .tabs button), a.button) {
+:root[data-edition="cc"] :is(.mono, .console, time, pre, code, kbd, samp, input, select, textarea, button),
+:root[data-edition="cc"] ::file-selector-button {
+    font-family: var(--edition-heading-font);
+}
+:root[data-edition] :where(button:not(.text-button, .server-link, .import-link, .community-avatar-toggle, .tabs button), a.button) {
     border-radius: var(--edition-control-shape);
     border-color: var(--line-strong);
     background: var(--edition-control-secondary);
@@ -227,10 +232,10 @@
 }
 
 /* FRANXX flight system: chamfers, offset rails and segmented activity indicators. */
-:root[data-edition="zero-two"] :is(button:not(.text-button, .server-link, .import-link, .tabs button), a.button) {
+:root[data-edition="zero-two"] :is(button:not(.text-button, .server-link, .import-link, .community-avatar-toggle, .tabs button), a.button) {
     position: relative;
 }
-:root[data-edition="zero-two"] :is(button:not(.text-button, .server-link, .import-link, .tabs button), a.button)::after {
+:root[data-edition="zero-two"] :is(button:not(.text-button, .server-link, .import-link, .community-avatar-toggle, .tabs button), a.button)::after {
     content: "";
     position: absolute;
     inset: 2px 3px auto auto;

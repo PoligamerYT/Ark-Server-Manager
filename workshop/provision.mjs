@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, copyFile, readFile, rm } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -70,6 +69,7 @@ try {
             const spec = { ...location, key, required: true };
             if (definition === 'text') await tablesDb.createTextColumn(spec);
             else if (definition === 'int') await tablesDb.createIntegerColumn(spec);
+            else if (definition === 'counter') await tablesDb.createIntegerColumn({ ...spec, required: false, min: 0, xdefault: 0 });
             else if (definition === 'float') await tablesDb.createFloatColumn(spec);
             else await tablesDb.createVarcharColumn({ ...spec, size: Array.isArray(definition) ? definition[0] : definition,
                 array: Array.isArray(definition) });
@@ -121,14 +121,12 @@ try {
         else if (!rules.rules.some(rule => rule.deploymentResourceId === functionId))
             throw new Error('Media domain is assigned to a different resource.');
     }
-    step.name = 'configure Workshop counter salt';
-    const variables = await functions.listVariables({ functionId });
-    if (!variables.variables.some(variable => variable.key === 'WORKSHOP_COUNTER_SALT'))
-        await functions.createVariable({ functionId, variableId: 'counter-salt', key: 'WORKSHOP_COUNTER_SALT', value: randomBytes(32).toString('hex'), secret: true });
     if (!args.has('--schema-only')) {
         if (projectId === project) {
             step.name = 'create official Workshop listing';
             await new Workshop(client).seedOfficial();
+            step.name = 'ensure author subscriptions';
+            await new Workshop(client).ensureOwnerSubscriptions();
         }
         step.name = 'package Function';
         const temp = await mkdtemp(join(tmpdir(), 'ark-workshop-build-'));

@@ -232,6 +232,19 @@ progress { width: 100%; accent-color: var(--accent); }
 .panel.workshop-browser-panel { padding: 0; }
 .workshop-browser-panel > summary, .workshop-browser-panel > .workshop-browser { padding-inline: clamp(.85rem, 2.2vw, 1.5rem); }
 .public-availability-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.manager-update-body, .manager-update-release { display: grid; gap: .85rem; min-width: 0; }
+.manager-update-meta, .manager-update-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .85rem; }
+.manager-update-panel .panel-heading .manager-update-meta { margin-top: .4rem; }
+.manager-update-panel p, .manager-update-panel details { margin: 0; }
+.manager-update-row { justify-content: space-between; }
+.manager-update-operations { padding-top: .85rem; border-top: 1px solid var(--line); }
+.manager-update-history, .manager-release-notes { padding: .85rem 1rem; overflow-wrap: anywhere; }
+.manager-update-history { display: grid; gap: .5rem; padding-inline-start: 2rem; margin: 0; }
+.manager-release-notes > * + * { margin-top: .7rem; }
+.manager-release-notes :is(ul, ol) { padding-inline-start: 1.5rem; }
+.manager-release-notes img { max-width: 100%; height: auto; }
+.manager-release-notes pre { overflow: auto; padding: .65rem; background: var(--surface-raised); }
+.manager-release-notes table { display: block; max-width: 100%; overflow-x: auto; }
 .workshop-cards { list-style: none; padding: 0; gap: .6rem; }
 .workshop-cards > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .75rem; padding: .65rem; border: 1px solid var(--line); border-radius: .5rem; }
 .workshop-mod { display: grid; min-width: 0; grid-template-columns: clamp(3rem, 8vw, 4.5rem) minmax(0, 1fr); align-items: start; gap: .75rem; }
@@ -240,7 +253,6 @@ progress { width: 100%; accent-color: var(--accent); }
 .workshop-mod-copy { min-width: 0; overflow-wrap: anywhere; }
 .workshop-mod-copy > a { font-weight: 650; }
 .workshop-mod-copy > small { display: block; margin-inline-start: 0; }
-.workshop-mod-copy > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-line; margin: .25rem 0 0; color: var(--muted); }
 .workshop-mods-section { display: grid; gap: .75rem; }
 .workshop-mods-section > h3 { margin: 0; }
 .workshop-mod-table td:first-child { width: 65%; }

@@ -15,6 +15,7 @@ listener.Start();
 File.WriteAllText(Path.Combine(logs, "ShooterGame.log"), "Dedicated test fixture is ready.");
 Console.WriteLine("Dedicated server live output fixture is ready.");
 Console.WriteLine("Server: \"Fixture\" has successfully started!");
+var running = false;
 
 while (true)
 {
@@ -34,8 +35,13 @@ while (true)
     if (command == "SaveWorld")
         File.WriteAllText(Path.Combine(saved, "TheIsland.ark"), "Saved by the dedicated test fixture.");
     if (command == "FixtureCompleteStartup")
+    {
+        running = true;
         Console.WriteLine("[2026.11.29-13.46.06:362][  0]Full Startup: 964.07 seconds (BP compile: 0.00 seconds)");
-    await Write(stream, id, 0, command == "ListPlayers" ? "0. First, 76561198000000001\n1. Crossplay, crossplay-id" : "");
+    }
+    if (command == "FixtureReadyWithBufferedLogs") running = true;
+    var reply = command == "ListPlayers" ? running ? "0. First, 76561198000000001\n1. Crossplay, crossplay-id" : "Loading game" : "";
+    await Write(stream, id, 0, reply);
     if (command == "DoExit")
         return;
 }

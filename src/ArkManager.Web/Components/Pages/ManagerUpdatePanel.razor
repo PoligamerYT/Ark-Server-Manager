@@ -5,15 +5,21 @@
 @inject PanelUpdater Updater
 @inject IJSRuntime JS
 
-<section class="panel">
+<section class="panel manager-update-panel">
     <div class="panel-heading">
-        <div><h2>@UiText["Manager updates"]</h2><p>@PageText.Format("Installed version {0}", ManagerUpdates.Current)</p></div>
+        <div>
+            <h2>@UiText["Manager updates"]</h2>
+            <div class="manager-update-meta">
+                <p>@PageText.Format("Installed version {0}", ManagerUpdates.Current)</p>
+                @if (ManagerUpdates.Commit is { Length: >= 8 } commit)
+                {
+                    <span class="muted" title="@commit">@PageText["Build"] <code>@(commit[..8])</code></span>
+                }
+            </div>
+        </div>
         <button @onclick="() => Check(true)" disabled="@Busy">@PageText[Busy ? "Checking…" : "Check for updates"]</button>
     </div>
-    @if (ManagerUpdates.Commit is { Length: >= 8 } commit)
-    {
-        <p class="muted" title="@commit">Build <code>@(commit[..8])</code></p>
-    }
+    <div class="manager-update-body">
     @if (!Updater.Available)
     {
         <p class="muted">Install the native supervised service to enable in-panel activation.</p>
@@ -31,26 +37,42 @@
     }
     @if (GitHubRelease is { } published)
     {
-        <div class="form-stack">
-            <p><a href="@published.Page" target="_blank" rel="noopener noreferrer">GitHub release @published.Version</a> @published.Published?.ToLocalTime().ToString("g")</p>
-            @if (!string.IsNullOrWhiteSpace(published.Notes))
+        <div class="manager-update-release">
+            <div class="manager-update-row">
+                <p class="manager-update-meta">
+                    <a href="@published.Page" target="_blank" rel="noopener noreferrer">@PageText.Format("GitHub release {0}", published.Version)</a>
+                    @if (published.Published is { } date)
+                    {
+                        <time class="muted" datetime="@date.ToString("O")">@date.ToLocalTime().ToString("g")</time>
+                    }
+                </p>
+                @if (published.Version > ManagerUpdates.Current && Updater.Available)
+                {
+                    <button class="primary" disabled="@Updating" @onclick="() => Apply(false)">@PageText["Update now"]</button>
+                }
+            </div>
+            @if (ReleaseNotes is { } notes)
             {
-                <details><summary>Release notes</summary><pre class="console">@published.Notes</pre></details>
-            }
-            @if (published.Version > ManagerUpdates.Current && Updater.Available)
-            {
-                <div class="actions"><button class="primary" disabled="@Updating" @onclick="() => Apply(false)">Update now</button></div>
+                <details><summary>@PageText["Release notes"]</summary><div class="manager-release-notes">@notes</div></details>
             }
         </div>
     }
-    @if (Latest is { } status) { <p role="status">@status.Phase · @status.Version @status.Detail</p> }
-    @if (Updater.CanRollback)
+    @if (Latest is not null || Updater.CanRollback)
     {
-        <button class="danger" disabled="@Updating" @onclick="() => Apply(true)">Roll back panel binaries</button>
+        <div class="manager-update-row manager-update-operations">
+            @if (Latest is { } status)
+            {
+                <p role="status"><strong>@PageText[status.Phase]</strong> <span class="mono">@status.Version</span> @status.Detail</p>
+            }
+            @if (Updater.CanRollback)
+            {
+                <button class="danger" disabled="@Updating" @onclick="() => Apply(true)">@PageText["Roll back panel binaries"]</button>
+            }
+        </div>
     }
     @if (History.Length > 0)
     {
-        <details><summary>Update history</summary><ul>
+        <details><summary>@PageText["Update history"]</summary><ul class="manager-update-history">
             @foreach (var item in History)
             {
                 <li>@item.At.ToLocalTime().ToString("g") · @item.Version · @item.Phase @item.Detail
@@ -59,6 +81,7 @@
             }
         </ul></details>
     }
+    </div>
 </section>
 
 @code {
@@ -68,6 +91,7 @@
     private string? Message;
     private ManagerRelease? Release;
     private GitHubManagerRelease? GitHubRelease;
+    private MarkupString? ReleaseNotes;
     private PanelUpdateState? Latest;
     private PanelUpdateState[] History = [];
     private bool Updating;
@@ -87,6 +111,7 @@
         Error = false;
         Release = null;
         GitHubRelease = null;
+        ReleaseNotes = null;
         Message = null;
         var token = Close.Token;
         try
@@ -94,7 +119,11 @@
             if (Updates.Configured && !Updater.Available)
                 Release = await Updates.CheckAsync(token);
             else
+            {
                 GitHubRelease = await GitHub.LatestAsync(token, forceRefresh);
+                if (!string.IsNullOrWhiteSpace(GitHubRelease.Notes))
+                    ReleaseNotes = new MarkupString(ReleaseNotesMarkdown.Render(GitHubRelease.Notes, GitHubRelease.Page));
+            }
             var version = GitHubRelease?.Version ?? Release!.Version;
             Message = version > ManagerUpdates.Current
                 ? PageText.Format("Manager version {0} is available.", version) : "This manager is up to date.";

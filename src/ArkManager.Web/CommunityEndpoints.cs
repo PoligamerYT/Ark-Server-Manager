@@ -123,7 +123,6 @@ internal static partial class CommunityEndpoints
         group.MapPost("/private-template", EditPrivateTemplate);
         group.MapGet("/package", Package);
         group.MapGet("/image", Image);
-        group.MapGet("/my-data", MyData);
     }
 
     private static async Task<IResult> EditPrivateTemplate(HttpContext context, IAntiforgery antiforgery,
@@ -222,6 +221,11 @@ internal static partial class CommunityEndpoints
                     var result = await cloud.ExchangeCode(challenge.UserId, code, token);
                     state.Session(context, result.Secret, result.Expiry);
                     state.ClearChallenge(context);
+                    if (context.User.Identity?.IsAuthenticated != true || templates.List().Any(option => option.CommunityId == CommunityPreset.Builtin))
+                    {
+                        try { await cloud.Run<JsonElement>("subscribe-default", null, result.Secret, token); }
+                        catch (CommunityCloudException) { }
+                    }
                     return Redirect(resume, "signed-in");
                 }
                 catch (CommunityCloudException exception) when (exception.Status is 400 or 401 or 404)
@@ -242,50 +246,51 @@ internal static partial class CommunityEndpoints
 
             if (action is "subscribe" or "unsubscribe")
             {
-                if (context.User.Identity?.IsAuthenticated != true) return Results.Unauthorized();
+                var localAdmin = context.User.Identity?.IsAuthenticated == true;
+                if (!localAdmin && session is null) return Results.Unauthorized();
                 if (itemId is null) return Results.BadRequest();
                 if (form["destination"] == "installed") view = "?installed=1";
                 var subscribe = action == "subscribe";
-                if (subscribe && itemId != CommunityPreset.Builtin)
+                var official = CommunityPreset.IsOfficial(itemId);
+                var publishedId = official ? CommunityPreset.OfficialListingId : itemId;
+                if (session is not null && !subscribe)
+                    await cloud.Run<JsonElement>(action, new { id = publishedId }, session, token);
+                if (localAdmin && subscribe)
                 {
-                    var item = await cloud.Detail(itemId, null, token);
-                    if (item is null || item.Item.Status != "published") return Redirect(view, "missing");
-                    var version = item.Item.Version;
-                    var package = await cloud.Download(itemId, version, false, token, item.ReleaseForVersion(version));
-                    templates.Install(itemId, package.Version, item.Item.Title, package.Package, item.ModsForVersion(package.Version), subscribe: true);
+                    CommunityDetail? item = null;
+                    try { item = await cloud.Detail(publishedId, null, token); }
+                    catch (CommunityCloudException) when (official) { }
+                    if (item?.Item.Status == "published")
+                        await cloud.InstallSubscription(item, templates, token);
+                    else if (official) templates.SetSubscription(CommunityPreset.Builtin, true);
+                    else return Redirect(view, "missing");
                 }
-                else templates.SetSubscription(itemId, subscribe);
-                return Redirect(view, subscribe ? "subscribed" : "unsubscribed");
+                else if (localAdmin) templates.SetSubscription(official ? CommunityPreset.Builtin : itemId, false);
+                if (session is not null && subscribe)
+                {
+                    try { await cloud.Run<JsonElement>(action, new { id = publishedId }, session, token); }
+                    catch (CommunityCloudException) when (localAdmin) { return Redirect(view, "subscription-local"); }
+                }
+                return Redirect(view, localAdmin ? (subscribe ? "subscribed" : "unsubscribed") : (subscribe ? "workshop-subscribed" : "workshop-unsubscribed"));
             }
 
-            if (action is "apply" or "restore")
+            if (action == "restore")
             {
                 if (context.User.Identity?.IsAuthenticated != true) return Results.Unauthorized();
-                if (action == "restore")
+                if (!Guid.TryParse(form["profile"], out var profile) ||
+                    !DateTimeOffset.TryParseExact(form["timestamp"], "O", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out var timestamp)) return Results.BadRequest();
+                if (manager.RestoreWorkshopBackup(profile, timestamp))
                 {
-                    if (!Guid.TryParse(form["profile"], out var profile) ||
-                        !DateTimeOffset.TryParseExact(form["timestamp"], "O", CultureInfo.InvariantCulture,
-                            DateTimeStyles.None, out var timestamp)) return Results.BadRequest();
-                    manager.RestoreWorkshopBackup(profile, timestamp);
                     try { state.UndoLastRecord(profile); }
                     catch (IOException) { return Redirect("?installed=1", "restore-tracking-failed"); }
-                    return Redirect("?installed=1", "restored");
                 }
-                var preview = state.Unprotect<CommunityPreview>("preview", form["preview"]);
-                if (preview is null) return Redirect(view, "preview-expired");
-                var selected = Selection(form);
-                CommunityPreset.Apply(manager, preview, selected);
-                try
-                {
-                    templates.Install(preview.Source, preview.Version, preview.Title ?? "Community template", preview.Package, preview.Mods);
-                    state.Record(preview, selected);
-                }
-                catch (IOException) { return Redirect("?installed=1", "tracking-failed"); }
-                return Redirect("?installed=1", "applied");
+                return Redirect("?installed=1", "restored");
             }
 
             var requestedTemplate = action == "publish" ? form["template"].ToString() : "";
-            if (action == "publish" && context.User.Identity?.IsAuthenticated != true) return Results.Unauthorized();
+            var localAdministrator = context.User.Identity?.IsAuthenticated == true;
+            if (action == "publish" && id is null && !localAdministrator) return Results.Unauthorized();
             if (session is null)
                 return Redirect(action == "publish" ? PublishView(requestedTemplate, id) : LoginView(id), "signin");
             object data;
@@ -295,12 +300,30 @@ internal static partial class CommunityEndpoints
                 {
                     view = PublishView(requestedTemplate, id);
                     if (string.IsNullOrWhiteSpace(form["title"])) return Redirect(view, "invalid");
-                    var (package, mods) = templates.Publication(requestedTemplate, form["share-mods"] == "1");
+                    CommunityRelease? currentRelease = null;
+                    if (id is not null)
+                    {
+                        var current = await cloud.Detail(id, session, token);
+                        if (current is null) return Redirect(view, "missing");
+                        var account = await cloud.Run<CommunityAccount>("account", null, session, token);
+                        if (account is not { Suspended: false } || current.Item.OwnerId != account.Id)
+                            return Redirect(view, "permission");
+                        if (current.Pending || current.Item.Status != "published" || current.Item.Version != form["base-version"])
+                            return Redirect(view, "conflict");
+                        currentRelease = current.ReleaseForVersion(current.Item.Version);
+                        if (currentRelease is null) return Redirect(view, "missing");
+                    }
+                    var (package, mods) = id is not null && string.IsNullOrEmpty(requestedTemplate)
+                        ? ReadEditedSettings(form) : localAdministrator
+                            ? templates.Publication(requestedTemplate, form["share-mods"] == "1")
+                            : throw new CommunityCloudException(403);
                     var noOverrides = package == CommunityPreset.EmptyPackage;
                     var changelog = CommunityModList.Attach(form["changelog"].ToString(), mods, noOverrides);
                     if (noOverrides) package = CommunityPreset.EmptyPackageCarrier;
                     var screenshots = await Upload(form.Files.GetFiles("screenshots"), "screenshot", 3, session, cloud, token);
-                    data = new { screenshots, package,
+                    if (screenshots.Length == 0 && form["remove-screenshots"] != "1" && currentRelease?.Screenshots is { } existing)
+                        screenshots = existing;
+                    data = new { screenshots, package, baseVersion = currentRelease?.Version,
                         id = id ?? "", title = form["title"].ToString(), description = form["description"].ToString(),
                         category = form["category"].ToString(), tags = form["tags"].ToString(), changelog,
                         compatibility = form["compatibility"].ToString() };
@@ -337,7 +360,7 @@ internal static partial class CommunityEndpoints
                     if (id is null || form["confirm"] != "1") return Results.BadRequest();
                     data = new { id };
                     break;
-                case "unrate": case "favorite": case "unfavorite":
+                case "unrate":
                     if (id is null) return Results.BadRequest();
                     data = new { id };
                     break;
@@ -345,7 +368,7 @@ internal static partial class CommunityEndpoints
             }
             var resultJson = await cloud.Run<JsonElement>(action, data, session, token);
             if (action == "publish" && resultJson.TryGetProperty("id", out var created) && SafeId(created.GetString()) is { } entry)
-                view = "?id=" + Uri.EscapeDataString(entry);
+                view = ItemView(entry);
             return action switch
             {
                 "publish" => Redirect(view, "submitted"),
@@ -380,6 +403,20 @@ internal static partial class CommunityEndpoints
         {
             return TemplateNotice(state, view, exception.Message);
         }
+    }
+
+    private static (string Package, string[] Mods) ReadEditedSettings(IFormCollection form)
+    {
+        var values = new Dictionary<int, decimal>();
+        foreach (var setting in CommunityPreset.Settings)
+        {
+            var input = form[$"setting-{setting.Index}"].ToString().Trim();
+            if (input.Length == 0) continue;
+            if (!setting.TryParse(input, out var value))
+                throw new ManagerException($"Enter a valid value for {setting.Name}.");
+            values.Add(setting.Index, value);
+        }
+        return (CommunityPreset.Encode(values), WorkshopInstaller.Parse(form["mod-ids"].ToString()));
     }
 
     private static string PublishView(string? key, string? item) =>
@@ -432,32 +469,29 @@ internal static partial class CommunityEndpoints
         catch (CommunityCloudException error) { return Results.StatusCode(error.Status); }
     }
 
-    private static async Task<IResult> MyData(HttpContext context, CommunityCloud cloud, CommunityState state)
-    {
-        var session = state.Session(context);
-        if (session is null) return Results.Unauthorized();
-        try
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            var account = await cloud.Run<JsonElement>("account", null, session.Secret, context.RequestAborted);
-            return Results.File(Encoding.UTF8.GetBytes(account.GetRawText()), "application/json", "ark-workshop-profile.json");
-        }
-        catch (CommunityCloudException error) { return Results.StatusCode(error.Status); }
-    }
-
     private static async Task<IResult> Package(HttpContext context, CommunityCloud cloud, string? id, string? version, string? mode)
     {
         try
         {
-            if (id == CommunityPreset.Builtin)
+            if (CommunityPreset.IsOfficial(id))
             {
                 var variant = mode ?? "pve";
                 var package = CommunityPreset.Baseline(variant);
+                if (version is not null && (version != CommunityPreset.BuiltinVersion || cloud.Enabled))
+                {
+                    if (!IsReleaseNumber(version)) return Results.BadRequest();
+                    try
+                    {
+                        var release = await cloud.Download(CommunityPreset.OfficialListingId, version, context.RequestAborted);
+                        package = CommunityPreset.OfficialVariant(release.Package, variant);
+                    }
+                    catch (CommunityCloudException) when (version == CommunityPreset.BuiltinVersion) { }
+                }
                 return Results.File(Encoding.UTF8.GetBytes(package), "application/json", "ark-official-server-settings-" + variant + ".json");
             }
             if (SafeId(id) is null || version is null || !ReleaseNumber().IsMatch(version))
                 return Results.BadRequest();
-            var item = await cloud.Download(id!, version, true, context.RequestAborted);
+            var item = await cloud.Download(id!, version, context.RequestAborted);
             return Results.File(Encoding.UTF8.GetBytes(item.Package), "application/json", "ark-community-" + id + "-v" + version + ".json");
         }
         catch (ManagerException) { return Results.BadRequest(); }
@@ -470,9 +504,6 @@ internal static partial class CommunityEndpoints
 
     public static string? SafeId(string? value) => value is not null && ItemId().IsMatch(value) ? value : null;
     public static string? SafeMemberId(string? value) => value is not null && MemberId().IsMatch(value) ? value : null;
-
-    private static HashSet<int> Selection(IFormCollection form) => form["setting"]
-        .Select(value => int.TryParse(value, CultureInfo.InvariantCulture, out var index) ? index : -1).ToHashSet();
 
     [GeneratedRegex("^[0-9a-f]{32}$", RegexOptions.CultureInvariant)] private static partial Regex ItemId();
     [GeneratedRegex("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,35}$", RegexOptions.CultureInvariant)] private static partial Regex MemberId();

@@ -10,9 +10,9 @@ export const categories = ['PvE', 'PvP', 'Breeding', 'Taming', 'Difficulty', 'Cl
 export const tables = {
     templates: {
         columns: { owner: 36, status: 16, category: 24, title: 100, tags: [24], updated: 30,
-            downloads: 'int', trending: 'int', trendPeriod: 8, rating: 'float', ratings: 'int', latest: 'int', pending: 'int', detail: 'text' },
+            downloads: 'int', trending: 'int', trendPeriod: 8, subscribers: 'counter', rating: 'float', ratings: 'int', latest: 'int', pending: 'int', detail: 'text' },
         indexes: { status: ['status'], owner: ['owner'], category: ['category'],
-            title_search: ['fulltext', 'title'], recent: ['updated'], popular: ['downloads'], trending: ['trendPeriod', 'trending'], rated: ['rating'], pending: ['pending'] }
+            title_search: ['fulltext', 'title'], recent: ['updated'], subscribers: ['subscribers'], rated: ['rating'], pending: ['pending'] }
     },
     versions: {
         columns: { template: 32, number: 'int', status: 16, asset: 32, hash: 64, bytes: 'int', data: 'text' },
