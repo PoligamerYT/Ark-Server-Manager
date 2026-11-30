@@ -28,9 +28,12 @@ var port = int.Parse(ini.Single(line => line.StartsWith("RCONPort=", StringCompa
 var password = ini.Single(line => line.StartsWith("ServerAdminPassword=", StringComparison.Ordinal)).Split('=')[1];
 var logs = Path.Combine(saved, "Logs");
 Directory.CreateDirectory(logs);
+var bufferedLogs = args.Contains("-FixtureBufferedLogs");
+var engineLog = Path.Combine(logs, "ShooterGame.log");
+var gameLog = Path.Combine(logs, $"ServerGame.{Environment.ProcessId}.2026.11.29_13.46.06.log");
 using var listener = new TcpListener(IPAddress.Loopback, port);
 listener.Start();
-File.WriteAllText(Path.Combine(logs, "ShooterGame.log"), "Dedicated test fixture is ready.");
+File.WriteAllText(engineLog, bufferedLogs ? "" : "Dedicated test fixture is ready.");
 Console.WriteLine("Dedicated server live output fixture is ready.");
 Console.WriteLine("Server: \"Fixture\" has successfully started!");
 var running = false;
@@ -64,6 +67,8 @@ while (true)
         File.WriteAllText(Path.Combine(worlds, "TheIsland.ark"), "New world save while the engine log is buffered.");
         running = true;
     }
+    if (command == "FixtureWriteGameLog")
+        File.AppendAllText(gameLog, "A new entry in the dated ARK game log.\n");
     var reply = command switch
     {
         "ListPlayers" => running ? "0. First, 76561198000000001\n1. Crossplay, crossplay-id" : "Loading game",
@@ -72,7 +77,11 @@ while (true)
     };
     await Write(stream, id, 0, reply);
     if (command == "DoExit")
+    {
+        if (bufferedLogs)
+            File.WriteAllText(engineLog, "Engine log flushed at exit.");
         return;
+    }
 }
 
 static async Task<(int Id, int Type, string Text)> Read(Stream stream)

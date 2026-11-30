@@ -873,7 +873,7 @@ public sealed class ManagerTests : IDisposable
 
         var (manager, _) = Create(liveSaveDelay: 0);
         var profile = manager.Save(new ServerProfile { RconPort = port, Priority = ServerPriority.BelowNormal,
-            LaunchOptions = bufferedLogs ? "-servergamelog" : "" });
+            LaunchOptions = bufferedLogs ? "-servergamelog\n-FixtureBufferedLogs" : "" });
         var executable = new ArkPlatform().ServerExecutable(profile.Directory);
         var binaryDirectory = Path.GetDirectoryName(executable)!;
         Directory.CreateDirectory(binaryDirectory);
@@ -901,12 +901,28 @@ public sealed class ManagerTests : IDisposable
             Assert.Equal(status.Pid, manager.Status(profile.Id).Pid);
             Assert.Equal("Starting", manager.Status(profile.Id).State);
             Assert.Equal("Loading game", await manager.ConsoleAsync(profile.Id, "ListPlayers", token));
+            var saved = Path.Combine(profile.Directory, "ShooterGame", "Saved");
+            if (bufferedLogs)
+            {
+                var logs = Path.Combine(saved, "Logs");
+                var stale = Path.Combine(logs, $"ServerGame.{process.Id}.2026.11.28_13.46.06.log");
+                File.WriteAllText(stale, "Stale game log from a reused process ID.");
+                File.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddDays(-1));
+                File.WriteAllText(Path.Combine(logs, "ServerGame.0.2026.11.29_13.46.06.log"), "Different process game log.");
+                await manager.ConsoleAsync(profile.Id, "FixtureWriteGameLog", token);
+                var startingLog = await manager.ReadLogAsync(profile.Id, token);
+                Assert.Contains("[ARK game log]", startingLog);
+                Assert.Contains("A new entry in the dated ARK game log.", startingLog);
+                Assert.DoesNotContain("Stale game log", startingLog);
+                Assert.DoesNotContain("Different process game log", startingLog);
+                Assert.Equal(0, new FileInfo(Path.Combine(logs, "ShooterGame.log")).Length);
+                Assert.Equal("Starting", manager.Status(profile.Id).State);
+            }
             await manager.ConsoleAsync(profile.Id, bufferedLogs ? "FixtureReadyWithBufferedLogs" : "FixtureCompleteStartup", token);
             while (manager.Status(profile.Id).State == "Starting") await Task.Delay(100, token);
             Assert.Equal("Running", manager.Status(profile.Id).State);
             var log = await manager.ReadLogAsync(profile.Id, token);
             Assert.Contains("live output fixture", log);
-            Assert.Contains("Dedicated test fixture is ready.", log);
             Assert.Contains(bufferedLogs ? "ARK is responding to the RCON player list command." : "Full Startup:", log);
             if (bufferedLogs)
             {
@@ -918,6 +934,8 @@ public sealed class ManagerTests : IDisposable
                 Assert.Contains("[Manager] World save file updated", log);
                 Assert.Equal(status.Pid, manager.Status(profile.Id).Pid);
             }
+            else
+                Assert.Contains("Dedicated test fixture is ready.", log);
             Assert.Equal(2, (await manager.ReadLiveQueryAsync(profile, token))?.Players);
             await Assert.ThrowsAsync<ManagerException>(() => manager.RunAsync(profile.Id, Operation.Backup, null, token));
             await manager.RunAsync(profile.Id, Operation.BackupLive, null, token);
@@ -927,8 +945,9 @@ public sealed class ManagerTests : IDisposable
                 Assert.NotNull(archive.GetEntry("TheIsland.ark"));
             await manager.RunAsync(profile.Id, Operation.Stop, null, token);
             Assert.Null(manager.Status(profile.Id).Pid);
-            var saved = Path.Combine(profile.Directory, "ShooterGame", "Saved");
             Assert.True(File.Exists(Path.Combine(saved, "TheIsland.ark")));
+            if (bufferedLogs)
+                Assert.Contains("Engine log flushed at exit.", await manager.ReadLogAsync(profile.Id, token));
         }
         finally
         {

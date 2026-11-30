@@ -7,6 +7,7 @@ internal sealed class ServerConsoleEvents
     private readonly HashSet<string> recentGameLines = new(StringComparer.Ordinal);
     private DateTime lastPoll, lastWorldSave;
     private bool polling;
+    private string? rconNotice;
 
     public bool TryStart()
     {
@@ -20,10 +21,11 @@ internal sealed class ServerConsoleEvents
         }
     }
 
-    public void Complete(DateTime? save, string? gameLog)
+    public void Complete(DateTime? save, string? gameLog, string? notice)
     {
         lock (gate)
         {
+            rconNotice = notice;
             if (save is { } saved && saved > lastWorldSave)
             {
                 Append($"[Manager] World save file updated at {saved:yyyy-MM-dd HH:mm:ss} UTC.");
@@ -46,10 +48,11 @@ internal sealed class ServerConsoleEvents
         }
     }
 
-    public string Read()
+    public string Read(bool showRconNotice)
     {
         lock (gate)
-            return string.Join(Environment.NewLine, history);
+            return string.Join(Environment.NewLine, showRconNotice && rconNotice is not null
+                ? history.Append("[Manager] " + rconNotice) : history);
     }
 
     private void Append(string line)

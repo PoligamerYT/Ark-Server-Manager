@@ -509,16 +509,9 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             var now = DateTimeOffset.UtcNow;
             if (state == "Starting")
             {
-                var progress = startups.GetOrAdd(profile.Id, _ => new(process.Id, process.StartTime.ToUniversalTime(), false));
-                if (progress.Pid != process.Id)
-                    startups[profile.Id] = progress = new(process.Id, process.StartTime.ToUniversalTime(), false);
+                var progress = TrackStartup(profile, process);
                 if (progress.ReadySource is not null)
                     state = "Running";
-                else if (now.UtcDateTime - progress.LastProbe >= TimeSpan.FromSeconds(3))
-                {
-                    progress.LastProbe = now.UtcDateTime;
-                    _ = CheckStartupAsync(profile, progress);
-                }
             }
             var cpu = process.TotalProcessorTime;
             var sample = samples.GetOrAdd(process.Id, (now, cpu, 0));
@@ -533,6 +526,24 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         }
         catch (InvalidOperationException) { return new(state); }
         catch (System.ComponentModel.Win32Exception) { return new(state); }
+    }
+
+    private StartupProgress TrackStartup(ServerProfile profile, Process process)
+    {
+        var progress = startups.GetOrAdd(profile.Id, _ => new(process.Id, process.StartTime.ToUniversalTime(), false));
+        if (progress.Pid != process.Id)
+            startups[profile.Id] = progress = new(process.Id, process.StartTime.ToUniversalTime(), false);
+        ProbeStartup(profile, progress);
+        return progress;
+    }
+
+    private void ProbeStartup(ServerProfile profile, StartupProgress progress)
+    {
+        var now = DateTime.UtcNow;
+        if (progress.ReadySource is not null || now - progress.LastProbe < TimeSpan.FromSeconds(3))
+            return;
+        progress.LastProbe = now;
+        _ = CheckStartupAsync(profile, progress);
     }
 
     private async Task CheckStartupAsync(ServerProfile profile, StartupProgress progress)
@@ -1127,27 +1138,50 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
     public async Task<string> ReadLogAsync(Guid id, CancellationToken token)
     {
         var profile = Profile(id);
-        var file = NativeLogPath(profile);
-        startups.TryGetValue(id, out var progress);
-        var log = await ServerConsoleLog.ReadAsync(ConsoleLogPath(id), file, progress?.Started, token);
-        if (progress?.ReadySource is { } source && !log.Contains("Full Startup:", StringComparison.Ordinal))
-            log = log.TrimEnd() + (log.Length > 0 ? Environment.NewLine : "") + "[Manager] " + source + Environment.NewLine;
-        if (progress?.ReadySource is not null && !profile.SurvivalOfTheFittest &&
+        var progress = ConsoleStartup(profile);
+        var native = NativeLogPath(profile);
+        var log = await ServerConsoleLog.ReadAsync(ConsoleLogPath(id), native, progress?.Started, token);
+        if (progress is null)
+            return log;
+
+        var sections = new List<string> { log.TrimEnd() };
+        if (progress.ReadySource is { } source && !log.Contains("Full Startup:", StringComparison.Ordinal))
+            sections.Add("[Manager] " + source);
+        if (!profile.SurvivalOfTheFittest &&
             (OperatingSystem.IsLinux() || profile.ExtraArguments().Contains("-servergamelog", StringComparer.OrdinalIgnoreCase)))
         {
             if (progress.ConsoleEvents.TryStart())
                 _ = PollConsoleEventsAsync(profile, progress);
-            var events = progress.ConsoleEvents.Read();
-            if (events.Length > 0)
-                log = log.TrimEnd() + (log.Length > 0 ? Environment.NewLine : "") + events + Environment.NewLine;
+
+            var gameLog = await ServerConsoleLog.ReadGameLogAsync(Path.GetDirectoryName(native)!, progress.Pid, progress.Started, token);
+            if (!string.IsNullOrWhiteSpace(gameLog))
+                sections.Add("[ARK game log]" + Environment.NewLine + gameLog.TrimEnd());
+            sections.Add(progress.ConsoleEvents.Read(string.IsNullOrWhiteSpace(gameLog)));
         }
-        return log;
+        return string.Join(Environment.NewLine, sections.Where(section => section.Length > 0));
+    }
+
+    private StartupProgress? ConsoleStartup(ServerProfile profile)
+    {
+        lock (gate)
+        {
+            if (startups.TryGetValue(profile.Id, out var progress))
+            {
+                ProbeStartup(profile, progress);
+                return progress;
+            }
+            using var process = Locate(profile);
+            try { return process is null ? null : TrackStartup(profile, process); }
+            catch (InvalidOperationException) { return null; }
+            catch (System.ComponentModel.Win32Exception) { return null; }
+        }
     }
 
     private async Task PollConsoleEventsAsync(ServerProfile profile, StartupProgress progress)
     {
         DateTime? save = null;
         string? events = null;
+        string? rconNotice = null;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         try
         {
@@ -1155,11 +1189,21 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             var writeTime = File.GetLastWriteTimeUtc(world);
             if (writeTime >= progress.Started)
                 save = writeTime;
-            if (ReadRconSettings(profile) is { Password.Length: > 0 } settings)
-                events = await rcon.SendAsync(LocalAddress(profile), settings.Port, settings.Password, "GetGameLog", timeout.Token);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SocketException or ManagerException or OperationCanceledException) { }
-        finally { progress.ConsoleEvents.Complete(save, events); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ManagerException) { }
+        try
+        {
+            if (ReadRconSettings(profile) is { } settings && !string.IsNullOrWhiteSpace(settings.Password))
+                events = await rcon.SendAsync(LocalAddress(profile), settings.Port, settings.Password, "GetGameLog", timeout.Token);
+            else
+                rconNotice = "Live events over RCON require RCON to be enabled and a server administrator password to be set.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SocketException or ManagerException or OperationCanceledException)
+        {
+            if (progress.ReadySource is not null)
+                rconNotice = "Could not read live events over RCON. Check the RCON port and server administrator password.";
+        }
+        finally { progress.ConsoleEvents.Complete(save, events, rconNotice); }
     }
 
     private string NativeLogPath(ServerProfile profile) => Storage.SafePath(Path.Combine(Saved(profile), "Logs", "ShooterGame.log"));
@@ -1537,8 +1581,9 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             if (configured != text)
                 Storage.Write(path, configured, ExistingEncoding(path));
         }
+        var started = DateTime.UtcNow;
         var processStarted = Process.Start(command) ?? throw new ManagerException("The server process could not start.");
-        var progress = new StartupProgress(processStarted.Id, DateTime.UtcNow, true);
+        var progress = new StartupProgress(processStarted.Id, started, true);
         startups[profile.Id] = progress;
         var capture = ServerConsoleLog.CaptureAsync(processStarted, consolePath,
             () => MarkReady(profile.Id, progress, "ARK reported Full Startup."));

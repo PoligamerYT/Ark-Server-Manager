@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using ArkManager.Core;
 
 namespace ArkManager.Infrastructure;
 
@@ -87,6 +88,19 @@ internal static class ServerConsoleLog
     {
         var tail = await ReadTailAsync(path, CancellationToken.None);
         return tail.Split('\n').Any(line => StartupComplete(line) && IsFromRun(line, started));
+    }
+
+    public static async Task<string> ReadGameLogAsync(string directory, int pid, DateTime started, CancellationToken token)
+    {
+        try
+        {
+            var pattern = FormattableString.Invariant($"ServerGame.{pid}.*.log");
+            var recent = new DirectoryInfo(directory).EnumerateFiles(pattern)
+                .Where(file => (file.Attributes & FileAttributes.ReparsePoint) == 0 && file.LastWriteTimeUtc >= started)
+                .OrderByDescending(file => file.LastWriteTimeUtc).FirstOrDefault();
+            return recent is null ? "" : Redacted(await ReadTailAsync(Storage.SafePath(recent.FullName), token));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ManagerException) { return ""; }
     }
 
     private static bool IsFromRun(string line, DateTime started) => line.Length > 25 && line[0] == '[' && line[24] == ']' &&
