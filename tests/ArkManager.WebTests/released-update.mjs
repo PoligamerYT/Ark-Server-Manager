@@ -26,6 +26,16 @@ try {
         .map(profile => ({ tekWrapperInstallPending: false, ...profile }));
     const saved = await readProfiles();
     assert.ok(saved.some(profile => profile.name === "Native release verification"));
+    const waitForUpdateHistory = (phase, version) => page.waitForFunction(async expected => {
+        try {
+            const response = await fetch("/api/manager-update", { cache: "no-store" });
+            if (!response.ok) return false;
+            const { history } = await response.json();
+            return history[0]?.phase === expected.phase && history[0]?.version === expected.version;
+        } catch {
+            return false;
+        }
+    }, { phase, version }, { polling: 250, timeout: 60_000 });
 
     await page.getByRole("button", { name: "Manager settings", exact: true }).click();
     await page.getByRole("button", { name: "Check for updates", exact: true }).click();
@@ -33,12 +43,12 @@ try {
     await page.getByRole("button", { name: "Update now", exact: true }).click();
     await page.getByText(`Installed version ${current}`, { exact: true }).waitFor({ timeout: 180_000 });
     assert.deepEqual(await readProfiles(), saved);
-    assert.equal((await (await page.request.get("/api/manager-update")).json()).history[0].phase, "Completed");
+    await waitForUpdateHistory("Completed", current);
 
     await page.getByRole("button", { name: "Roll back panel binaries", exact: true }).click();
     await page.getByText(`Installed version ${previous}`, { exact: true }).waitFor({ timeout: 120_000 });
     assert.deepEqual(await readProfiles(), saved);
-    assert.equal((await (await page.request.get("/api/manager-update")).json()).history[0].phase, "Rolled back");
+    await waitForUpdateHistory("Rolled back", previous);
     console.log(`Verified native browser update ${previous} to ${current} and rollback with the same profile and session.`);
 } finally {
     await browser.close();
