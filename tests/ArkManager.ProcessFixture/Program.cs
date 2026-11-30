@@ -34,6 +34,8 @@ var gameLog = Path.Combine(logs, $"ServerGame.{Environment.ProcessId}.2026.11.29
 using var listener = new TcpListener(IPAddress.Loopback, port);
 listener.Start();
 File.WriteAllText(engineLog, bufferedLogs ? "" : "Dedicated test fixture is ready.");
+using var lockedEngineLog = bufferedLogs && OperatingSystem.IsLinux() ? OpenLockedLog(engineLog) : null;
+using var lockedGameLog = bufferedLogs && OperatingSystem.IsLinux() ? OpenLockedLog(gameLog) : null;
 Console.WriteLine("Dedicated server live output fixture is ready.");
 Console.WriteLine("Server: \"Fixture\" has successfully started!");
 var running = false;
@@ -68,7 +70,14 @@ while (true)
         running = true;
     }
     if (command == "FixtureWriteGameLog")
-        File.AppendAllText(gameLog, "A new entry in the dated ARK game log.\n");
+        WriteLog(gameLog, lockedGameLog, "A new entry in the dated ARK game log.");
+    if (command == "FixtureFlushEngineLog")
+        WriteLog(engineLog, lockedEngineLog, "A live entry in the main ARK engine log.");
+    if (command == "FixtureReleaseLogLocks")
+    {
+        lockedEngineLog?.Dispose();
+        lockedGameLog?.Dispose();
+    }
     var reply = command switch
     {
         "ListPlayers" => running ? "0. First, 76561198000000001\n1. Crossplay, crossplay-id" : "Loading game",
@@ -79,9 +88,23 @@ while (true)
     if (command == "DoExit")
     {
         if (bufferedLogs)
-            File.WriteAllText(engineLog, "Engine log flushed at exit.");
+        {
+            lockedEngineLog?.Dispose();
+            File.AppendAllText(engineLog, "Engine log flushed at exit." + Environment.NewLine);
+        }
         return;
     }
+}
+
+static StreamWriter OpenLockedLog(string path) =>
+    new(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None)) { AutoFlush = true };
+
+static void WriteLog(string path, StreamWriter? writer, string message)
+{
+    if (writer is null)
+        File.AppendAllText(path, message + Environment.NewLine);
+    else
+        writer.WriteLine(message);
 }
 
 static async Task<(int Id, int Type, string Text)> Read(Stream stream)

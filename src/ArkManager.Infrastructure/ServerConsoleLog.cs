@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using ArkManager.Core;
+using Microsoft.Win32.SafeHandles;
 
 namespace ArkManager.Infrastructure;
 
@@ -8,6 +10,11 @@ internal static class ServerConsoleLog
 {
     private const int TailBytes = 48_000;
     private const int CaptureLimit = 2_000_000;
+    private const int OpenNonBlocking = 0x800;
+    private const int OpenCloseOnExec = 0x80000;
+
+    [DllImport("libc", EntryPoint = "open")]
+    private static extern int OpenReadOnly([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
 
     public static async Task CaptureAsync(Process process, string path, Action onReady)
     {
@@ -122,7 +129,14 @@ internal static class ServerConsoleLog
     {
         try
         {
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            // Unreal can hold an exclusive flock on live logs. A read-only Linux descriptor
+            // can read the bytes on disk without taking .NET's conflicting shared flock.
+            using var handle = OperatingSystem.IsLinux()
+                ? new SafeFileHandle((nint)OpenReadOnly(path, OpenNonBlocking | OpenCloseOnExec), ownsHandle: true)
+                : File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (handle.IsInvalid)
+                return "";
+            await using var stream = new FileStream(handle, FileAccess.Read);
             stream.Seek(Math.Max(0, stream.Length - TailBytes), SeekOrigin.Begin);
             var truncated = stream.Position != 0;
             using var reader = new StreamReader(stream);

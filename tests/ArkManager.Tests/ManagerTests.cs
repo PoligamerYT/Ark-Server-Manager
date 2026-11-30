@@ -917,6 +917,8 @@ public sealed class ManagerTests : IDisposable
                 Assert.DoesNotContain("Different process game log", startingLog);
                 Assert.Equal(0, new FileInfo(Path.Combine(logs, "ShooterGame.log")).Length);
                 Assert.Equal("Starting", manager.Status(profile.Id).State);
+                await manager.ConsoleAsync(profile.Id, "FixtureFlushEngineLog", token);
+                Assert.Contains("A live entry in the main ARK engine log.", await manager.ReadLogAsync(profile.Id, token));
             }
             await manager.ConsoleAsync(profile.Id, bufferedLogs ? "FixtureReadyWithBufferedLogs" : "FixtureCompleteStartup", token);
             while (manager.Status(profile.Id).State == "Starting") await Task.Delay(100, token);
@@ -933,6 +935,8 @@ public sealed class ManagerTests : IDisposable
                 }
                 Assert.Contains("[Manager] World save file updated", log);
                 Assert.Equal(status.Pid, manager.Status(profile.Id).Pid);
+                if (OperatingSystem.IsLinux())
+                    await manager.ConsoleAsync(profile.Id, "FixtureReleaseLogLocks", token);
             }
             else
                 Assert.Contains("Dedicated test fixture is ready.", log);
