@@ -176,6 +176,14 @@
                                     <pre class="console reply" aria-label="@PageText["Server launch argument list"]">@command.Executable@Environment.NewLine@string.Join(Environment.NewLine, command.Arguments)</pre>
                                 }
                                 @if (CurrentProgress is { } progress) { <progress value="@progress" max="100" aria-label="@PageText["Operation progress"]"></progress> }
+                                @if (Status.State == nameof(Operation.CheckUpdate))
+                                {
+                                    <p class="notice" role="status">@PageText["Checking Steam for updates…"]</p>
+                                }
+                                else if (LastBuildCheck is { } check)
+                                {
+                                    <p class="notice" role="status">@BuildCheckText(check)</p>
+                                }
                                 @if (ActivityLog.FirstOrDefault() is { } last) { <div class="last-activity"><time>@Stamp(last.At)</time> @last.Message</div> }
                             </section>
                         }
@@ -543,6 +551,22 @@
     private bool HasInstall => Status.State == "Stopped" || Install?.ExecutablePresent == true;
     private int? CurrentProgress => Busy ? ActivityLog.TakeWhile(item => item.Message != Status.State + " started")
         .FirstOrDefault(item => item.Progress.HasValue)?.Progress : null;
+    private GameBuildCheck? LastBuildCheck => ActivityLog
+        .TakeWhile(item => item.Message != "CheckUpdate started" && !item.Message.StartsWith("CheckUpdate failed.", StringComparison.Ordinal))
+        .Select(item => item.BuildCheck)
+        .FirstOrDefault(check => check is not null && check.Branch == Selected?.SteamBranch && check.Installed == Install?.BuildId);
+
+    private string BuildCheckText(GameBuildCheck check)
+    {
+        var branch = check.Branch.Length == 0 || check.Branch.Equals("public", StringComparison.OrdinalIgnoreCase)
+            ? PageText["Public branch"] : check.Branch.Equals(ServerProfile.PreAquaticaBranch, StringComparison.OrdinalIgnoreCase)
+                ? "PreAquatica" : check.Branch;
+        return check.Installed is null
+            ? PageText.Format("No installed Steam build found. Available build for {0}: {1}.", branch, check.Available)
+            : check.Installed == check.Available
+                ? PageText.Format("The server is up to date on {0} (build {1}).", branch, check.Available)
+                : PageText.Format("Update available on {0}. Installed build: {1}. Available build: {2}.", branch, check.Installed, check.Available);
+    }
 
     protected override void OnInitialized()
     {
@@ -882,7 +906,8 @@
         {
             var task = Manager.RunAsync(id.Value, operation, argument, Lifetime.ApplicationStopping);
             _ = Finish(task, id.Value, operation);
-            Show(operation + " requested.");
+            if (operation == Operation.CheckUpdate) Message = "";
+            else Show(operation + " requested.");
             Refresh();
         });
     }
@@ -897,7 +922,7 @@
         await InvokeAsync(() =>
         {
             if (Selected?.Id != id) return;
-            Show(result, error);
+            if (operation != Operation.CheckUpdate || error) Show(result, error);
             Refresh();
             if (!error && Tab == "Mods" && operation is Operation.InstallMods or Operation.RemoveMod)
             {

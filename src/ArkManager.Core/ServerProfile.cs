@@ -26,6 +26,7 @@ public sealed record ServerProfile
     public string TravelOptions { get; set; } = "";
     public int? ImprintLimit { get; set; }
     public string SteamBranch { get; set; } = "";
+    public const string PreAquaticaBranch = "preaquatica";
     public bool SurvivalOfTheFittest { get; set; }
     public TekMetadataOptions? TekInformation { get; set; }
     public bool TekWrapperInstallPending { get; set; }
@@ -52,6 +53,8 @@ public sealed record ServerProfile
         if (!IsIdentifier(Map) || !IsOptionalIdentifier(ClusterId) || !IsOptionalIdentifier(SaveDirectoryName) ||
             !IsOptionalIdentifier(SteamBranch) || !IsOptionalIdentifier(ProceduralMapName))
             throw new ManagerException("Map, cluster, save and branch names accept letters, digits, underscores and hyphens.");
+        if (SurvivalOfTheFittest && SteamBranch.Equals(PreAquaticaBranch, StringComparison.OrdinalIgnoreCase))
+            throw new ManagerException("PreAquatica is available for ARK: Survival Evolved only.");
         if (!IsWorkshopId(MapWorkshopId) || !IsWorkshopId(TotalConversionId))
             throw new ManagerException("Workshop map and total conversion IDs must be positive integers.");
         if (ProceduralMapName.Length > 0 && MapWorkshopId.Length > 0)
@@ -118,7 +121,8 @@ public enum Operation
 }
 
 public sealed record ServerStatus(string State, int? Pid = null, long? MemoryBytes = null, double? Cpu = null);
-public sealed record Activity(DateTimeOffset At, string Message, int? Progress = null);
+public sealed record GameBuildCheck(string Branch, string? Installed, string Available);
+public sealed record Activity(DateTimeOffset At, string Message, int? Progress = null, GameBuildCheck? BuildCheck = null);
 public sealed record BackupInfo(string Name, DateTimeOffset Created, long Bytes);
 public sealed record WorldSnapshot(string Name, DateTimeOffset Updated, long Bytes);
 public sealed record Schedule(Guid Id, Guid ProfileId, Operation Operation, int IntervalMinutes, DateTimeOffset NextRun,

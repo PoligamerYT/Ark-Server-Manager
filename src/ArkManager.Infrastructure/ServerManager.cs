@@ -34,6 +34,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         public int Pid { get; } = pid;
         public DateTime Started { get; } = started;
         public bool LaunchedHere { get; } = launchedHere;
+        public ServerConsoleEvents ConsoleEvents { get; } = new();
         public string? ReadySource => Volatile.Read(ref readySource);
         public bool TryMarkReady(string source) => Interlocked.CompareExchange(ref readySource, source, null) is null;
         public DateTime LastProbe;
@@ -1125,12 +1126,40 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
 
     public async Task<string> ReadLogAsync(Guid id, CancellationToken token)
     {
-        var file = NativeLogPath(Profile(id));
+        var profile = Profile(id);
+        var file = NativeLogPath(profile);
         startups.TryGetValue(id, out var progress);
         var log = await ServerConsoleLog.ReadAsync(ConsoleLogPath(id), file, progress?.Started, token);
         if (progress?.ReadySource is { } source && !log.Contains("Full Startup:", StringComparison.Ordinal))
             log = log.TrimEnd() + (log.Length > 0 ? Environment.NewLine : "") + "[Manager] " + source + Environment.NewLine;
+        if (progress?.ReadySource is not null && !profile.SurvivalOfTheFittest &&
+            (OperatingSystem.IsLinux() || profile.ExtraArguments().Contains("-servergamelog", StringComparer.OrdinalIgnoreCase)))
+        {
+            if (progress.ConsoleEvents.TryStart())
+                _ = PollConsoleEventsAsync(profile, progress);
+            var events = progress.ConsoleEvents.Read();
+            if (events.Length > 0)
+                log = log.TrimEnd() + (log.Length > 0 ? Environment.NewLine : "") + events + Environment.NewLine;
+        }
         return log;
+    }
+
+    private async Task PollConsoleEventsAsync(ServerProfile profile, StartupProgress progress)
+    {
+        DateTime? save = null;
+        string? events = null;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        try
+        {
+            var world = Storage.SafePath(Path.Combine(Saved(profile), BackupStore.SaveFolder(profile), BackupStore.WorldName(profile) + ".ark"));
+            var writeTime = File.GetLastWriteTimeUtc(world);
+            if (writeTime >= progress.Started)
+                save = writeTime;
+            if (ReadRconSettings(profile) is { Password.Length: > 0 } settings)
+                events = await rcon.SendAsync(LocalAddress(profile), settings.Port, settings.Password, "GetGameLog", timeout.Token);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SocketException or ManagerException or OperationCanceledException) { }
+        finally { progress.ConsoleEvents.Complete(save, events); }
     }
 
     private string NativeLogPath(ServerProfile profile) => Storage.SafePath(Path.Combine(Saved(profile), "Logs", "ShooterGame.log"));
@@ -1242,7 +1271,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
                 }
                 return;
             case Operation.CheckUpdate:
-                await CheckUpdateAsync(profile, report, token);
+                await CheckUpdateAsync(profile, token);
                 return;
             case Operation.Install:
             case Operation.Update:
@@ -1318,17 +1347,16 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         }
     }
 
-    private async Task<bool> CheckUpdateAsync(ServerProfile profile, Action<string, int?> report, CancellationToken token)
+    private async Task<bool> CheckUpdateAsync(ServerProfile profile, CancellationToken token)
     {
         var installed = SteamInstaller.BuildId(Root(profile), profile.DedicatedAppId);
         var available = await steam.LatestBuildAsync(profile.SteamBranch, token, profile.DedicatedAppId);
-        if (installed == available)
-        {
-            report("Dedicated server is on build " + available, null);
-            return false;
-        }
-        report("Available Steam build " + available + (installed is null ? "" : " · installed " + installed), null);
-        return true;
+        var branch = profile.SteamBranch.Length == 0 ? "public" : profile.SteamBranch;
+        var result = installed is null ? $"No installed Steam build found. Available build for {branch}: {available}."
+            : installed == available ? $"The server is up to date on {branch} (build {available})."
+            : $"Update available on {branch}. Installed build: {installed}. Available build: {available}.";
+        Report(profile.Id, result, buildCheck: new(profile.SteamBranch, installed, available));
+        return installed != available;
     }
 
     private void RemoveWorkshopMod(ServerProfile profile, string? id)
@@ -1386,7 +1414,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         string[] mods = shutdownUpdate ? WorkshopItems(profile) : [];
         if (operation == Operation.UpdateAndRestart)
         {
-            updateGame = await CheckUpdateAsync(profile, report, token);
+            updateGame = await CheckUpdateAsync(profile, token);
             mods = await OutdatedWorkshopItemsAsync(profile, report, token);
             if (!updateGame && mods.Length == 0)
                 return;
@@ -1496,6 +1524,7 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
             Directory.CreateDirectory(cluster);
         LocalAddress(profile);
         var command = platform.GameCommand(executable, ResolveLaunchProfile(profile), cluster);
+        ArkPlatform.LineBufferGameOutput(command);
         command.RedirectStandardOutput = true;
         command.RedirectStandardError = true;
         var consolePath = ConsoleLogPath(profile.Id);
@@ -1698,12 +1727,12 @@ public sealed class ServerManager(Storage storage, IArkPlatform platform, SteamI
         }
     }
 
-    private void Report(Guid id, string message, int? progress = null)
+    private void Report(Guid id, string message, int? progress = null, GameBuildCheck? buildCheck = null)
     {
         var list = ActivityQueue(id);
         lock (list)
         {
-            var item = new Activity(DateTimeOffset.UtcNow, message, progress);
+            var item = new Activity(DateTimeOffset.UtcNow, message, progress, buildCheck);
             list.Enqueue(item);
             while (list.Count > 200 && list.TryDequeue(out _)) { }
             try

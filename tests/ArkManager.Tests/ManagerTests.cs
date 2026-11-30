@@ -872,7 +872,8 @@ public sealed class ManagerTests : IDisposable
         listener.Stop();
 
         var (manager, _) = Create(liveSaveDelay: 0);
-        var profile = manager.Save(new ServerProfile { RconPort = port, Priority = ServerPriority.BelowNormal });
+        var profile = manager.Save(new ServerProfile { RconPort = port, Priority = ServerPriority.BelowNormal,
+            LaunchOptions = bufferedLogs ? "-servergamelog" : "" });
         var executable = new ArkPlatform().ServerExecutable(profile.Directory);
         var binaryDirectory = Path.GetDirectoryName(executable)!;
         Directory.CreateDirectory(binaryDirectory);
@@ -907,6 +908,16 @@ public sealed class ManagerTests : IDisposable
             Assert.Contains("live output fixture", log);
             Assert.Contains("Dedicated test fixture is ready.", log);
             Assert.Contains(bufferedLogs ? "ARK is responding to the RCON player list command." : "Full Startup:", log);
+            if (bufferedLogs)
+            {
+                while (!log.Contains("[RCON] Fixture survivor joined the game."))
+                {
+                    await Task.Delay(100, token);
+                    log = await manager.ReadLogAsync(profile.Id, token);
+                }
+                Assert.Contains("[Manager] World save file updated", log);
+                Assert.Equal(status.Pid, manager.Status(profile.Id).Pid);
+            }
             Assert.Equal(2, (await manager.ReadLiveQueryAsync(profile, token))?.Players);
             await Assert.ThrowsAsync<ManagerException>(() => manager.RunAsync(profile.Id, Operation.Backup, null, token));
             await manager.RunAsync(profile.Id, Operation.BackupLive, null, token);
@@ -924,6 +935,33 @@ public sealed class ManagerTests : IDisposable
             if (manager.Status(profile.Id).Pid is not null)
                 await manager.RunAsync(profile.Id, Operation.ForceStop, null, CancellationToken.None);
         }
+    }
+
+    [Fact]
+    public async Task CheckUpdateReportsMissingInstallDifferentBuildAndCurrentPreAquaticaBuild()
+    {
+        var fixture = Path.Combine(AppContext.BaseDirectory, "DedicatedFixture",
+            OperatingSystem.IsWindows() ? "ShooterGameServer.exe" : "ShooterGameServer");
+        var (manager, _) = Create(steamCmd: fixture);
+        var profile = manager.Save(new ServerProfile { SteamBranch = ServerProfile.PreAquaticaBranch });
+        await manager.RunAsync(profile.Id, Operation.CheckUpdate, null, CancellationToken.None);
+        Assert.Equal(new GameBuildCheck("preaquatica", null, "567"),
+            manager.Activities(profile.Id).First(entry => entry.BuildCheck is not null).BuildCheck);
+
+        var steamapps = Path.Combine(profile.Directory, "steamapps");
+        Directory.CreateDirectory(steamapps);
+        var manifest = Path.Combine(steamapps, "appmanifest_376030.acf");
+        File.WriteAllText(manifest, "\"buildid\" \"1234\"");
+        await manager.RunAsync(profile.Id, Operation.CheckUpdate, null, CancellationToken.None);
+        var update = manager.Activities(profile.Id).First(entry => entry.BuildCheck is not null);
+        Assert.Contains("Update available", update.Message);
+        Assert.Equal(new GameBuildCheck("preaquatica", "1234", "567"), update.BuildCheck);
+
+        File.WriteAllText(manifest, "\"buildid\" \"567\"");
+        await manager.RunAsync(profile.Id, Operation.CheckUpdate, null, CancellationToken.None);
+        var current = manager.Activities(profile.Id).First(entry => entry.BuildCheck is not null);
+        Assert.Contains("up to date", current.Message);
+        Assert.Equal(new GameBuildCheck("preaquatica", "567", "567"), current.BuildCheck);
     }
 
     [Fact]
@@ -1166,10 +1204,10 @@ public sealed class ManagerTests : IDisposable
     }
 
     private (ServerManager Manager, Storage Storage) Create(string[]? executables = null, int liveSaveDelay = 60,
-        RemoteConsoleTarget[]? remoteConsoles = null)
+        RemoteConsoleTarget[]? remoteConsoles = null, string? steamCmd = null)
     {
         var options = new ManagerOptions { DataPath = directory, AllowedServerExecutables = executables ?? [],
-            LiveBackupSaveDelaySeconds = liveSaveDelay, RemoteConsoles = remoteConsoles ?? [] };
+            LiveBackupSaveDelaySeconds = liveSaveDelay, RemoteConsoles = remoteConsoles ?? [], SteamCmd = steamCmd };
         var storage = new Storage(options);
         var platform = new ArkPlatform();
         var tools = new SteamTools(options, platform, storage);

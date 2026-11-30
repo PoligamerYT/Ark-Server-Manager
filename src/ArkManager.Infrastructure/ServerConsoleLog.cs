@@ -120,6 +120,6 @@ internal static class ServerConsoleLog
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return ""; }
     }
 
-    private static string Redact(string line) => line.Contains("Password=", StringComparison.OrdinalIgnoreCase)
+    internal static string Redact(string line) => line.Contains("Password=", StringComparison.OrdinalIgnoreCase)
         ? "[Log line omitted because it contains a password.]" : line;
 }

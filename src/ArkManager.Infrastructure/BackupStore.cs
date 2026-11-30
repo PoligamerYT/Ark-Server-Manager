@@ -252,7 +252,7 @@ public sealed class BackupStore(Storage storage)
         return profile.ProceduralMapName.Length == 0 ? folder : folder + "/PGArks/" + profile.ProceduralMapName;
     }
 
-    private static string WorldName(ServerProfile profile) =>
+    internal static string WorldName(ServerProfile profile) =>
         profile.ProceduralMapName.Length == 0 ? profile.Map : profile.ProceduralMapName + "_V2";
 
     private static bool IsCharacterData(string filename) =>

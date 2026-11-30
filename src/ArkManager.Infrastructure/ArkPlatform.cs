@@ -75,6 +75,9 @@ public sealed class ArkPlatform : IArkPlatform
         info.ArgumentList.Add("-forcelogflush");
         info.ArgumentList.Add("-stdout");
         info.ArgumentList.Add("-FullStdOutLogOutput");
+        if (OperatingSystem.IsLinux() && !profile.SurvivalOfTheFittest &&
+            !profile.ExtraArguments().Contains("-servergamelog", StringComparer.OrdinalIgnoreCase))
+            info.ArgumentList.Add("-servergamelog");
         if (profile.TotalConversionId.Length > 0)
             info.ArgumentList.Add("-TotalConversionMod=" + profile.TotalConversionId);
         if (profile.ImprintLimit is int imprintLimit)
@@ -102,6 +105,18 @@ public sealed class ArkPlatform : IArkPlatform
             return bound;
         }
         return info;
+    }
+
+    internal static void LineBufferGameOutput(ProcessStartInfo command)
+    {
+        const string executable = "/usr/bin/stdbuf";
+        if (!OperatingSystem.IsLinux() || !File.Exists(executable)) return;
+        command.ArgumentList.Insert(0, command.FileName);
+        command.ArgumentList.Insert(0, "--");
+        command.ArgumentList.Insert(0, "-eL");
+        command.ArgumentList.Insert(0, "-oL");
+        // stdbuf execs its target in place, preserving the game PID tracked by the manager.
+        command.FileName = executable;
     }
 
     public void ConfigureGameProcess(Process process, ServerProfile profile)

@@ -46,14 +46,27 @@
 {
     <label>@PageText["Alternate save directory name"]<input @bind="Draft.SaveDirectoryName" /></label>
 }
-<label>@PageText["Steam branch"]<input list="steam-branches" @bind="Draft.SteamBranch" placeholder="@PageText["Public branch"]" /></label>
+<label>@PageText["Steam branch"]
+    <select @bind="BranchMode">
+        <option value="">@PageText["Public branch"]</option>
+        <option value="@ServerProfile.PreAquaticaBranch" disabled="@Draft.SurvivalOfTheFittest">PreAquatica</option>
+        <option value="custom">@PageText["Custom branch"]</option>
+    </select>
+</label>
+@if (BranchMode == "custom")
+{
+    <label>@PageText["Custom branch"]<input @bind="CustomBranch" @bind:event="oninput" /></label>
+}
+@if (BranchMode == ServerProfile.PreAquaticaBranch)
+{
+    <p class="wide muted">@PageText["Install or update the server after changing the Steam branch. Players must use a compatible game build."]</p>
+}
 <label class="switch"><input type="checkbox" @bind="Draft.SurvivalOfTheFittest" /> @PageText["Survival of the Fittest edition"]</label>
 @if (Draft.SurvivalOfTheFittest)
 {
     <label>@PageText["Evolution event interval"]<input type="number" min="0.1" max="10" step="0.1" placeholder="1" @bind="SotfEventInterval" /></label>
     <label>@PageText["Ring start time (seconds)"]<input type="number" min="100" max="10000" step="1" placeholder="1000" @bind="SotfRingStartTime" /></label>
 }
-<datalist id="steam-branches"><option value="preaquatica"></option></datalist>
 <label>@PageText["Backups to retain"]<input type="number" min="1" max="365" @bind="Draft.RetainBackups" /></label>
 <label title="@PageText["ARK destroys creatures whose imprint exceeds this limit."]">@PageText["Imprint limit (%)"]<input type="number" min="0" max="101" @bind="Draft.ImprintLimit" placeholder="@PageText["Disabled"]" /></label>
 <div class="check-stack">
@@ -77,6 +90,34 @@
     [Parameter, EditorRequired] public ServerProfile Draft { get; set; } = default!;
     [Parameter] public bool ExistingProfile { get; set; }
     [Parameter] public bool TemplateMode { get; set; }
+    private bool ChoosingCustomBranch;
+    private ServerProfile? BranchDraft;
+    private string BranchMode
+    {
+        get => Draft.SteamBranch.Equals(ServerProfile.PreAquaticaBranch, StringComparison.OrdinalIgnoreCase)
+            ? ServerProfile.PreAquaticaBranch
+            : ChoosingCustomBranch || Draft.SteamBranch.Length > 0 && !Draft.SteamBranch.Equals("public", StringComparison.OrdinalIgnoreCase) ? "custom" : "";
+        set
+        {
+            ChoosingCustomBranch = value == "custom";
+            Draft.SteamBranch = ChoosingCustomBranch ? "" : value;
+        }
+    }
+    private string CustomBranch
+    {
+        get => Draft.SteamBranch;
+        set
+        {
+            if (BranchMode == "custom") Draft.SteamBranch = value;
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(BranchDraft, Draft)) return;
+        BranchDraft = Draft;
+        ChoosingCustomBranch = false;
+    }
     private readonly IReadOnlyList<string> LocalIps = ServerManager.LocalAddresses();
     private static readonly string[] Maps = ["TheIsland", "TheCenter", "ScorchedEarth_P", "Ragnarok", "Aberration_P", "Extinction",
         "Valguero_P", "Genesis", "CrystalIsles", "Gen2", "LostIsland", "Fjordur"];

@@ -3,6 +3,24 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 
+if (args.Contains("+app_info_print"))
+{
+    Console.WriteLine("""
+        "branches"
+        {
+            "public"
+            {
+                "buildid" "1234"
+            }
+            "preaquatica"
+            {
+                "buildid" "567"
+            }
+        }
+        """);
+    return;
+}
+
 var saved = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "Saved"));
 var platform = OperatingSystem.IsWindows() ? "WindowsServer" : "LinuxServer";
 var ini = File.ReadAllLines(Path.Combine(saved, "Config", platform, "GameUserSettings.ini"));
@@ -39,8 +57,19 @@ while (true)
         running = true;
         Console.WriteLine("[2026.11.29-13.46.06:362][  0]Full Startup: 964.07 seconds (BP compile: 0.00 seconds)");
     }
-    if (command == "FixtureReadyWithBufferedLogs") running = true;
-    var reply = command == "ListPlayers" ? running ? "0. First, 76561198000000001\n1. Crossplay, crossplay-id" : "Loading game" : "";
+    if (command == "FixtureReadyWithBufferedLogs")
+    {
+        var worlds = Path.Combine(saved, "SavedArks");
+        Directory.CreateDirectory(worlds);
+        File.WriteAllText(Path.Combine(worlds, "TheIsland.ark"), "New world save while the engine log is buffered.");
+        running = true;
+    }
+    var reply = command switch
+    {
+        "ListPlayers" => running ? "0. First, 76561198000000001\n1. Crossplay, crossplay-id" : "Loading game",
+        "GetGameLog" when running => "Fixture survivor joined the game.",
+        _ => ""
+    };
     await Write(stream, id, 0, reply);
     if (command == "DoExit")
         return;
